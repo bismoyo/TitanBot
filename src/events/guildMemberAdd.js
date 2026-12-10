@@ -70,8 +70,7 @@ export default {
                     new ButtonBuilder()
                         .setLabel('Website')
                         .setURL('https://website-kamu.com')
-                        .setStyle(ButtonStyle.Link)
-                        .setEmoji('🌐'),
+                        .setStyle(ButtonStyle.Link),
 
                     new ButtonBuilder()
                         .setLabel('Facebook')
