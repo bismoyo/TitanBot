@@ -38,7 +38,7 @@ export default {
                 const messageContent = welcomeConfig.welcomePing ? user.toString() : null;
 
                 const embedTitle = formatWelcomeMessage(
-                    welcomeConfig.welcomeEmbed?.title || ':party_popper: Welcome!',
+                    welcomeConfig.welcomeEmbed?.title || 'Welcome To RF Online!',
                     formatData
                 );
                 const embedFooter = welcomeConfig.welcomeEmbed?.footer
