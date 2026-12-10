@@ -38,7 +38,7 @@ export default {
                 const messageContent = welcomeConfig.welcomePing ? user.toString() : null;
 
                 const embedTitle = formatWelcomeMessage(
-                    welcomeConfig.welcomeEmbed?.title || '🎉 Welcome to {server}',
+                    welcomeConfig.welcomeEmbed?.title || 'Welcome to RF Online : Absolute Zero',
                     formatData
                 );
                 const embedFooter = welcomeConfig.welcomeEmbed?.footer
