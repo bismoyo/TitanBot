@@ -66,7 +66,37 @@ export default {
                     } else if (welcomeConfig.welcomeEmbed?.image?.url) {
                         embed.setImage(welcomeConfig.welcomeEmbed.image.url);
                     }
-                    
+                const row = new ActionRowBuilder().addComponents(
+                    new ButtonBuilder()
+                        .setLabel('Website')
+                        .setURL('https://website-kamu.com')
+                        .setStyle(ButtonStyle.Link)
+                        .setEmoji('🌐'),
+
+                    new ButtonBuilder()
+                        .setLabel('Facebook')
+                        .setURL('https://facebook.com/kamu')
+                        .setStyle(ButtonStyle.Link)
+                        .setEmoji('📘'),
+
+                    new ButtonBuilder()
+                        .setLabel('YouTube')
+                        .setURL('https://youtube.com/@kamu')
+                        .setStyle(ButtonStyle.Link)
+                        .setEmoji('📺'),
+
+                    new ButtonBuilder()
+                        .setLabel('TikTok')
+                        .setURL('https://tiktok.com/@kamu')
+                        .setStyle(ButtonStyle.Link)
+                        .setEmoji('🎵'),
+
+                    new ButtonBuilder()
+                        .setLabel('Instagram')
+                        .setURL('https://instagram.com/kamu')
+                        .setStyle(ButtonStyle.Link)
+                        .setEmoji('📷')
+                    );    
                     await channel.send({ 
                         content: messageContent,
                         embeds: [embed] 
