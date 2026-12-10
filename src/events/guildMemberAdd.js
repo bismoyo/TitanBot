@@ -100,6 +100,7 @@ export default {
                     await channel.send({ 
                         content: messageContent,
                         embeds: [embed] 
+                        components: [row]
                     });
                 }
             }
