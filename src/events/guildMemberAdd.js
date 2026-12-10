@@ -76,27 +76,24 @@ export default {
                     new ButtonBuilder()
                         .setLabel('Facebook')
                         .setURL('https://facebook.com/kamu')
-                        .setStyle(ButtonStyle.Link)
-                        .setEmoji('📘'),
+                        .setStyle(ButtonStyle.Link),
 
                     new ButtonBuilder()
                         .setLabel('YouTube')
                         .setURL('https://youtube.com/@kamu')
-                        .setStyle(ButtonStyle.Link)
-                        .setEmoji('📺'),
+                        .setStyle(ButtonStyle.Link),
 
                     new ButtonBuilder()
                         .setLabel('TikTok')
                         .setURL('https://tiktok.com/@kamu')
-                        .setStyle(ButtonStyle.Link)
-                        .setEmoji('🎵'),
+                        .setStyle(ButtonStyle.Link),
 
                     new ButtonBuilder()
                         .setLabel('Instagram')
                         .setURL('https://instagram.com/kamu')
                         .setStyle(ButtonStyle.Link)
-                        .setEmoji('📷')
                     );    
+                  
                     await channel.send({ 
                         content: messageContent,
                         embeds: [embed], 
