@@ -57,10 +57,10 @@ export default {
                         .setTitle(embedTitle)
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
-                        .addFields(
+        //              .addFields(
                             { name: 'User', value: `${user.tag} (${user.id})`, inline: true },
                             { name: 'Member Count', value: guild.memberCount.toString(), inline: true }
-                        )
+                        ) //
                         .setTimestamp()
                         .setFooter({ text: embedFooter });
                     
