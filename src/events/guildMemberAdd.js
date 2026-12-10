@@ -78,16 +78,6 @@ export default {
                         .setStyle(ButtonStyle.Link),
 
                     new ButtonBuilder()
-                        .setLabel('YouTube')
-                        .setURL('https://youtube.com/@kamu')
-                        .setStyle(ButtonStyle.Link),
-
-                    new ButtonBuilder()
-                        .setLabel('TikTok')
-                        .setURL('https://tiktok.com/@kamu')
-                        .setStyle(ButtonStyle.Link),
-
-                    new ButtonBuilder()
                         .setLabel('Instagram')
                         .setURL('https://instagram.com/kamu')
                         .setStyle(ButtonStyle.Link)
