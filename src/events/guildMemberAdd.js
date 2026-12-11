@@ -61,8 +61,8 @@ export default {
                             { name: 'User', value: `${user.tag}`, inline: true },
                             { name: 'Member Count', value: guild.memberCount.toString(), inline: true }
                         )
-                        .setTimestamp()
-                        .setFooter({ text: embedFooter });
+                        .setFooter({ text: 'RF Online Absolute Zero • Client AOP 4.55' })
+                        .setTimestamp();
                     
                     if (welcomeConfig.welcomeImage) {
                         embed.setImage(welcomeConfig.welcomeImage);
