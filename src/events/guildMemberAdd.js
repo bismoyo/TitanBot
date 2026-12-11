@@ -59,7 +59,7 @@ export default {
                         .setThumbnail(user.displayAvatarURL())
                         .setTimestamp()
                         .setFooter({ 
-                            text: 'RF Online Absolute Zero • Client AOP 4.55' 
+                            text: 'RF Online Absolute Zero - Client AOP 455' 
                         });
                     
                     if (welcomeConfig.welcomeImage) {
