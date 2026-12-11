@@ -80,18 +80,17 @@ function buildPreviewEmbed(state) {
         embed.setAuthor(obj);
     }
 
-    if (state.thumbnail && isValidUrl(state.thumbnail)) embed.setThumbnail(state.thumbnail);
-    if (state.image     && isValidUrl(state.image))     embed.setImage(state.image);
-    if (state.timestamp) embed.setTimestamp(Date.now());
-
-    if (state.fields.length > 0) embed.addFields(state.fields.slice(0, 25));
-    
-
     if (state.footer?.text) {
         const obj = { text: state.footer.text.substring(0, 2048) };
         if (state.footer.iconUrl && isValidUrl(state.footer.iconUrl)) obj.iconURL = state.footer.iconUrl;
         embed.setFooter(obj);
     }
+
+    if (state.thumbnail && isValidUrl(state.thumbnail)) embed.setThumbnail(state.thumbnail);
+    if (state.image     && isValidUrl(state.image))     embed.setImage(state.image);
+    if (state.timestamp) embed.setTimestamp();
+
+    if (state.fields.length > 0) embed.addFields(state.fields.slice(0, 25));
     
     if (
         !state.title &&
