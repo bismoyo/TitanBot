@@ -36,7 +36,7 @@ export default {
                 );
 
                 const embedTitle = formatWelcomeMessage(
-                    welcomeConfig.leaveEmbed?.title || '👋 Goodbye',
+                    welcomeConfig.leaveEmbed?.title || 'Goodbye, See you next time!',
                     formatData
                 );
                 const embedFooter = welcomeConfig.leaveEmbed?.footer
