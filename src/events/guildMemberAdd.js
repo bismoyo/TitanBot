@@ -57,7 +57,7 @@ export default {
                         .setTitle(embedTitle)
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
-                        .addFields()
+                        .addFields(text='RF Online : Absolute Zero • Client AOP 4.55')
                         .setTimestamp()
                         .setFooter({ text: embedFooter });
                     
