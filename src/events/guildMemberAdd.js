@@ -67,7 +67,6 @@ export default {
                         .setTitle(embedTitle)
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
-                        .setTimestamp()
                         .setFooter({ text: `RF Online Absolute Zero • Client AOP 4.55 • ${timeStr}`
                     }); 
                     
