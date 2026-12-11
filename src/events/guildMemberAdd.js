@@ -58,7 +58,7 @@ export default {
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
                         .addFields(
-                            { name: 'RF Online Absolute Zero • Client AOP 4.55' }
+                            { name: 'Absolute Zero Bot • Automatic Welcome' }
                         )
                         .setTimestamp()
                         .setFooter({ text: embedFooter });
