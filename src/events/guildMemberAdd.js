@@ -63,7 +63,6 @@ export default {
                         )
                         .setTimestamp()
                         .setFooter({ text: embedFooter });
-                    }); 
                     
                     if (welcomeConfig.welcomeImage) {
                         embed.setImage(welcomeConfig.welcomeImage);
