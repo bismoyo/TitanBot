@@ -149,7 +149,7 @@ export const botConfig = {
     thumbnail: null,
     author: {
       // Optional default embed author block.
-      name: null,
+      name: "Kangbatagor",
       icon: null,
       url: null,
     },
