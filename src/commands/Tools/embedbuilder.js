@@ -88,7 +88,7 @@ function buildPreviewEmbed(state) {
 
     if (state.thumbnail && isValidUrl(state.thumbnail)) embed.setThumbnail(state.thumbnail);
     if (state.image     && isValidUrl(state.image))     embed.setImage(state.image);
-    if (state.timestamp) embed.setTimestamp();
+    if (state.timestamp) embed.setTimestamp(Date.now());
 
     if (state.fields.length > 0) embed.addFields(state.fields.slice(0, 25));
 
