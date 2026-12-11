@@ -58,8 +58,8 @@ export default {
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
                         .addFields(
-                            { name: 'RF Online : Absolute Zero' },
-                            { name: 'Age Of Patron 4.55' }
+                            { name: 'RF Online : Absolute Zero', inline: true },
+                            { name: 'Age Of Patron 4.55', inline: true }
                         )
                         .setTimestamp()
                         .setFooter({ text: embedFooter });
