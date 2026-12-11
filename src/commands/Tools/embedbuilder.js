@@ -202,11 +202,6 @@ function buildMainMenu(state) {
             .setLabel('Set Author')
             .setStyle(ButtonStyle.Secondary)
             .setEmoji('👤'),
-        new ButtonBuilder()
-            .setCustomId('eb_main_set_footer')
-            .setLabel('Set Footer')
-            .setStyle(ButtonStyle.Secondary)
-            .setEmoji('📝'),
     );
     
         return [primaryRow, secondaryRow, tertiaryRow, quaternaryRow];  // ✅ Tambah quaternaryRow
@@ -1141,15 +1136,11 @@ export default {
                             await ci.deferUpdate();
 
        // ✅ TAMBAHKAN 2 CASE INI:
-            case 'eb_main_set_author':
-                await handleSetAuthor(ci, interaction, state);
-                break;
-            case 'eb_main_set_footer':
-                await handleSetFooter(ci, interaction, state);
-                break;
-
-            default:
-                await ci.deferUpdate();
+                        case 'eb_main_set_author':
+                            await handleSetAuthor(ci, interaction, state);
+                            break;
+                        default:
+                            await ci.deferUpdate();
                     }
                 } catch (error) {
                     logger.error('Error in embedbuilder collector:', error);
