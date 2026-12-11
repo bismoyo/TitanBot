@@ -57,10 +57,12 @@ export default {
                         .setTitle(embedTitle)
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
+                        .addFields(
+                            { name: 'RF Online : Absolute Zero' },
+                            { name: 'Age Of Patron 4.55' }
+                        )
                         .setTimestamp()
-                        .setFooter({ 
-                            text: 'RF Online Absolute Zero - Client AOP 455' 
-                        });
+                        .setFooter({ text: embedFooter });
                     
                     if (welcomeConfig.welcomeImage) {
                         embed.setImage(welcomeConfig.welcomeImage);
