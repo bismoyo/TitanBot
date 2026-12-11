@@ -194,8 +194,8 @@ function buildMainMenu(state) {
             .setStyle(ButtonStyle.Danger)
             .setEmoji('🗑️'),
     );
-    
-        return [primaryRow, secondaryRow, tertiaryRow];
+
+    return [primaryRow, secondaryRow, tertiaryRow];
 }
 
 async function refreshDashboard(interaction, state) {
