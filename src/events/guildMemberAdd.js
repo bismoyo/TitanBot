@@ -13,6 +13,7 @@ export default {
   once: false,
   
   async execute(member) {
+    console.log('guildMemberAdd v-footer aktif');
     try {
         const { guild, user } = member;
         
