@@ -1,4 +1,4 @@
-import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, AttachmentBuilder, MessageFlags } from 'discord.js';
+import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed } from '../utils/embeds.js';
 import { createTicket, closeTicket, claimTicket, updateTicketPriority } from '../services/ticket.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
@@ -8,6 +8,7 @@ import { InteractionHelper } from '../utils/interactionHelper.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
 import { replyUserError, ErrorTypes, handleInteractionError, createError } from '../utils/errorHandler.js';
 import { getTicketPermissionContext } from '../utils/ticket/ticketPermissions.js';
+import { PRIORITY_MAP } from '../utils/helpers.js';
 
 function escapeHtml(text) {
   if (!text) return '';
@@ -125,9 +126,56 @@ const createTicketHandler = {
         return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `You have reached the maximum number of open tickets (${maxTicketsPerUser}).\n\nPlease close your existing tickets before creating a new one.\n\n**Current Tickets:** ${currentTicketCount}/${maxTicketsPerUser}` });
       }
       
+      const priorityRow = new ActionRowBuilder().addComponents(
+        Object.entries(PRIORITY_MAP).slice(0, 5).map(([value, info]) => {
+          const button = new ButtonBuilder()
+            .setCustomId(`create_ticket_priority:${value}`)
+            .setLabel(info.label || value)
+            .setStyle(
+              value === 'urgent' ? ButtonStyle.Danger
+                : value === 'high' ? ButtonStyle.Primary
+                : ButtonStyle.Secondary
+            );
+          if (info.emoji) {
+            try { button.setEmoji(info.emoji); } catch { /* emoji tidak valid, lewati */ }
+          }
+          return button;
+        })
+      );
+
+      await interaction.reply({
+        content: '**Pilih tingkat prioritas untuk ticket kamu:**',
+        components: [priorityRow],
+        flags: MessageFlags.Ephemeral,
+      });
+    } catch (error) {
+      logger.error('Error showing ticket priority picker:', error);
+      if (!interaction.replied && !interaction.deferred) {
+        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Could not open ticket creation form.' });
+      }
+    }
+  }
+};
+
+const createTicketPriorityHandler = {
+  name: 'create_ticket_priority',
+  async execute(interaction, client, args) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+
+      const priority = args?.[0] ?? interaction.customId.split(':')[1];
+      if (!priority || !PRIORITY_MAP[priority]) {
+        await interaction.update({
+          content: '❌ Prioritas tidak valid. Silakan klik tombol buat ticket lagi.',
+          components: [],
+        });
+        return;
+      }
+
+      const info = PRIORITY_MAP[priority];
       const modal = new ModalBuilder()
-        .setCustomId('create_ticket_modal')
-        .setTitle('Create a Ticket');
+        .setCustomId(`create_ticket_modal:${priority}`)
+        .setTitle(`Create a Ticket (${info.label || priority})`.slice(0, 45));
 
       const reasonInput = new TextInputBuilder()
         .setCustomId('reason')
@@ -137,12 +185,10 @@ const createTicketHandler = {
         .setRequired(true)
         .setMaxLength(1000);
 
-      const actionRow = new ActionRowBuilder().addComponents(reasonInput);
-      modal.addComponents(actionRow);
-
+      modal.addComponents(new ActionRowBuilder().addComponents(reasonInput));
       await interaction.showModal(modal);
     } catch (error) {
-      logger.error('Error creating ticket modal:', error);
+      logger.error('Error opening ticket modal after priority select:', error);
       if (!interaction.replied && !interaction.deferred) {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Could not open ticket creation form.' });
       }
@@ -152,12 +198,23 @@ const createTicketHandler = {
 
 const createTicketModalHandler = {
   name: 'create_ticket_modal',
-  async execute(interaction, client) {
+  async execute(interaction, client, args) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
+      const priority = args?.[0] ?? interaction.customId.split(':')[1] ?? 'none';
+      if (!PRIORITY_MAP[priority]) {
+        await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'Invalid ticket priority. Please try creating the ticket again.' });
+        return;
+      }
+
+      // Modal berasal dari tombol prioritas -> ganti pesan picker tadi dengan hasilnya.
+      if (interaction.isFromMessage?.()) {
+        await interaction.deferUpdate();
+      } else {
+        const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+        if (!deferSuccess) return;
+      }
       
       const reason = interaction.fields.getTextInputValue('reason');
       const config = await getGuildConfig(client, interaction.guildId);
@@ -167,12 +224,17 @@ const createTicketModalHandler = {
         interaction.guild,
         interaction.member,
         categoryId,
-        reason
+        reason,
+        priority
       );
+
+      const info = PRIORITY_MAP[priority];
       await interaction.editReply({
+        content: null,
+        components: [],
         embeds: [successEmbed(
           'Ticket Created',
-          `Your ticket has been created in ${channel}!`
+          `Your ticket has been created in ${channel}!\n**Priority:** ${info.emoji ? `${info.emoji} ` : ''}${info.label || priority}`
         )]
       });
     } catch (error) {
@@ -473,6 +535,7 @@ const deleteTicketHandler = {
 
 export default createTicketHandler;
 export { 
+  createTicketPriorityHandler,
   createTicketModalHandler, 
   closeTicketModalHandler,
   closeTicketHandler, 
