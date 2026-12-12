@@ -43,7 +43,7 @@ export default {
                 );
                 const embedFooter = welcomeConfig.welcomeEmbed?.footer
                     ? formatWelcomeMessage(welcomeConfig.welcomeEmbed.footer, formatData)
-                    : `Welcome to ${guild.name}!`;
+                    : 'RF Online : Absolute Zero • Official Link';
 
                 const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
