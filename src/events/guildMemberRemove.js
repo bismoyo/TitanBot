@@ -41,7 +41,7 @@ export default {
                 );
                 const embedFooter = welcomeConfig.leaveEmbed?.footer
                     ? formatWelcomeMessage(welcomeConfig.leaveEmbed.footer, formatData)
-                    : `Goodbye from ${guild.name}!`;
+                    : 'RF Online : Absolute Zero • Official Link';
 
                 const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
