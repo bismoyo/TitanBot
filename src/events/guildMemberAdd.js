@@ -13,7 +13,6 @@ export default {
   once: false,
   
   async execute(member) {
-    console.log('guildMemberAdd v-footer aktif');
     try {
         const { guild, user } = member;
         
@@ -42,7 +41,9 @@ export default {
                     welcomeConfig.welcomeEmbed?.title || 'Welcome To RF Online : Absolute Zero',
                     formatData
                 );
-                const embedFooter = 'RF Online : Absolute Zero • Official Link';
+                const embedFooter = welcomeConfig.welcomeEmbed?.footer
+                    ? formatWelcomeMessage(welcomeConfig.welcomeEmbed.footer, formatData)
+                    : `Welcome to ${guild.name}!`;
 
                 const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
@@ -56,8 +57,11 @@ export default {
                         .setTitle(embedTitle)
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
+                        .addFields(
+                            { name: 'Absolute Zero Bot • Automatic Welcome' }
+                        )
                         .setTimestamp()
-                        .setFooter({ text: 'RF Online : Absolute Zero • Official Link' });
+                        .setFooter({ text: embedFooter });
                     
                     if (welcomeConfig.welcomeImage) {
                         embed.setImage(welcomeConfig.welcomeImage);
@@ -80,10 +84,7 @@ export default {
                         .setURL('https://instagram.com/kamu')
                         .setStyle(ButtonStyle.Link)
                     );    
-
-                    embed.setTimestamp();
-                    embed.setFooter({ text: 'RF Online : Absolute Zero • Official Link' });
-                    console.log('WELCOME EMBED v3:', JSON.stringify(embed.toJSON()));
+                  
                     await channel.send({ 
                         content: messageContent,
                         embeds: [embed], 
@@ -211,3 +212,4 @@ async function assignRoleSafely(member, role) {
         logger.warn(`Failed to assign role ${role.id} to member ${member.id}:`, error);
     }
 }
+
