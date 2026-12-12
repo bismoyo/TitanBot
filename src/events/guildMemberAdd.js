@@ -41,9 +41,7 @@ export default {
                     welcomeConfig.welcomeEmbed?.title || 'Welcome To RF Online : Absolute Zero',
                     formatData
                 );
-                const embedFooter = welcomeConfig.welcomeEmbed?.footer
-                    ? formatWelcomeMessage(welcomeConfig.welcomeEmbed.footer, formatData)
-                    : `Welcome to ${guild.name}!`;
+                const embedFooter = 'RF Online : Absolute Zero • Official Link';
 
                 const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
@@ -57,9 +55,6 @@ export default {
                         .setTitle(embedTitle)
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
-                        .addFields(
-                            { name: 'Absolute Zero Bot • Automatic Welcome' }
-                        )
                         .setTimestamp()
                         .setFooter({ text: embedFooter });
                     
