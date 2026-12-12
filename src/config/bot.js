@@ -394,7 +394,7 @@ export const botConfig = {
       // Channel type used for counters (typically "voice").
       type: "voice",
       // Channel name format. `{count}` is replaced automatically.
-      channelName: ":bust_in_silhouette: | {name}: {count}",
+      channelName: "{emoji} | {name}:{count}",
     },
     permissions: {
       // Default denied permissions for the counter channel.
