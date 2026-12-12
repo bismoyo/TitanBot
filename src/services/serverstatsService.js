@@ -10,17 +10,17 @@ export const COUNTER_TYPE_CONFIG = {
   members: {
     label: 'Members + Bots',
     baseName: 'Members & Bots',
-    emoji: '👥'
+    emoji: ':busts_in_silhoutte:'
   },
   members_only: {
     label: 'Members Only',
     baseName: 'Members',
-    emoji: '👤'
+    emoji: ':bust_in-silhoutte:'
   },
   bots: {
     label: 'Bots Only',
     baseName: 'Bots',
-    emoji: '🤖'
+    emoji: ':robot:'
   }
 };
 
@@ -45,7 +45,7 @@ export function getCounterEmoji(type) {
 }
 
 export function formatCounterChannelName(type, count) {
-  const template = botConfig.counters?.defaults?.channelName || '{name}-{count}';
+  const template = botConfig.counters?.defaults?.channelName || '{name}:{count}';
   const baseName = getCounterBaseName(type);
   return template
     .replaceAll('{name}', baseName)
