@@ -45,10 +45,10 @@ export function getCounterEmoji(type) {
 }
 
 export function formatCounterChannelName(type, count) {
-  const template = botConfig.counters?.defaults?.channelName || ':bust_in_silhouette: | {name}:{count}';
-  const baseName = getCounterBaseName(type);
+  const template = botConfig.counters?.defaults?.channelName || '{emoji} | {name}:{count}';
   return template
-    .replaceAll('{name}', baseName)
+    .replaceAll('{emoji}', getCounterEmoji(type))
+    .replaceAll('{name}', getCounterBaseName(type))
     .replaceAll('{count}', String(count));
 }
 
