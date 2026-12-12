@@ -10,7 +10,7 @@ export const COUNTER_TYPE_CONFIG = {
   members: {
     label: 'Members + Bots',
     baseName: 'Members & Bots',
-    emoji: '👥'
+    emoji: '📊'
   },
   members_only: {
     label: 'Members Only',
