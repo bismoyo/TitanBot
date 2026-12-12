@@ -81,6 +81,8 @@ export default {
                         .setStyle(ButtonStyle.Link)
                     );    
 
+                    embed.setTimestamp();
+                    embed.setFooter({ text: 'RF Online : Absolute Zero • Official Link' });
                     console.log('WELCOME EMBED:', JSON.stringify(embed.toJSON()));
                     await channel.send({ 
                         content: messageContent,
