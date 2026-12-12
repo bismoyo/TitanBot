@@ -105,9 +105,41 @@ async function ensureTicketPermission(interaction, client, actionLabel, options 
 
 const createTicketHandler = {
   name: 'create_ticket',
-  async execute(interaction, client) {
+  // Dipakai untuk dua langkah:
+  //   - tombol panel `create_ticket`          -> tampilkan pilihan prioritas
+  //   - tombol prioritas `create_ticket:<p>`  -> buka modal alasan
+  async execute(interaction, client, args) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
+
+      const selectedPriority = args?.[0] ?? interaction.customId.split(':')[1];
+
+      if (selectedPriority) {
+        if (!PRIORITY_MAP[selectedPriority]) {
+          await interaction.update({
+            content: '❌ Prioritas tidak valid. Silakan klik tombol buat ticket lagi.',
+            components: [],
+          });
+          return;
+        }
+
+        const info = PRIORITY_MAP[selectedPriority];
+        const modal = new ModalBuilder()
+          .setCustomId(`create_ticket_modal:${selectedPriority}`)
+          .setTitle(`Create a Ticket (${info.label || selectedPriority})`.slice(0, 45));
+
+        const reasonInput = new TextInputBuilder()
+          .setCustomId('reason')
+          .setLabel('Why are you creating this ticket?')
+          .setStyle(TextInputStyle.Paragraph)
+          .setPlaceholder('Describe your issue...')
+          .setRequired(true)
+          .setMaxLength(1000);
+
+        modal.addComponents(new ActionRowBuilder().addComponents(reasonInput));
+        await interaction.showModal(modal);
+        return;
+      }
 
       const rateLimitKey = `${interaction.user.id}:create_ticket`;
       const allowed = await checkRateLimit(rateLimitKey, 3, 60000);
@@ -125,11 +157,11 @@ const createTicketHandler = {
       if (currentTicketCount >= maxTicketsPerUser) {
         return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `You have reached the maximum number of open tickets (${maxTicketsPerUser}).\n\nPlease close your existing tickets before creating a new one.\n\n**Current Tickets:** ${currentTicketCount}/${maxTicketsPerUser}` });
       }
-      
+
       const priorityRow = new ActionRowBuilder().addComponents(
         Object.entries(PRIORITY_MAP).slice(0, 5).map(([value, info]) => {
           const button = new ButtonBuilder()
-            .setCustomId(`create_ticket_priority:${value}`)
+            .setCustomId(`create_ticket:${value}`)
             .setLabel(info.label || value)
             .setStyle(
               value === 'urgent' ? ButtonStyle.Danger
@@ -149,46 +181,7 @@ const createTicketHandler = {
         flags: MessageFlags.Ephemeral,
       });
     } catch (error) {
-      logger.error('Error showing ticket priority picker:', error);
-      if (!interaction.replied && !interaction.deferred) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Could not open ticket creation form.' });
-      }
-    }
-  }
-};
-
-const createTicketPriorityHandler = {
-  name: 'create_ticket_priority',
-  async execute(interaction, client, args) {
-    try {
-      if (!(await ensureGuildContext(interaction))) return;
-
-      const priority = args?.[0] ?? interaction.customId.split(':')[1];
-      if (!priority || !PRIORITY_MAP[priority]) {
-        await interaction.update({
-          content: '❌ Prioritas tidak valid. Silakan klik tombol buat ticket lagi.',
-          components: [],
-        });
-        return;
-      }
-
-      const info = PRIORITY_MAP[priority];
-      const modal = new ModalBuilder()
-        .setCustomId(`create_ticket_modal:${priority}`)
-        .setTitle(`Create a Ticket (${info.label || priority})`.slice(0, 45));
-
-      const reasonInput = new TextInputBuilder()
-        .setCustomId('reason')
-        .setLabel('Why are you creating this ticket?')
-        .setStyle(TextInputStyle.Paragraph)
-        .setPlaceholder('Describe your issue...')
-        .setRequired(true)
-        .setMaxLength(1000);
-
-      modal.addComponents(new ActionRowBuilder().addComponents(reasonInput));
-      await interaction.showModal(modal);
-    } catch (error) {
-      logger.error('Error opening ticket modal after priority select:', error);
+      logger.error('Error in create ticket flow:', error);
       if (!interaction.replied && !interaction.deferred) {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Could not open ticket creation form.' });
       }
@@ -535,7 +528,6 @@ const deleteTicketHandler = {
 
 export default createTicketHandler;
 export { 
-  createTicketPriorityHandler,
   createTicketModalHandler, 
   closeTicketModalHandler,
   closeTicketHandler, 
