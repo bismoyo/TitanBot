@@ -57,7 +57,7 @@ export default {
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
                         .setTimestamp()
-                        .setFooter({ text: embedFooter });
+                        .setFooter({ text: 'RF Online : Absolute Zero • Official Link' });
                     
                     if (welcomeConfig.welcomeImage) {
                         embed.setImage(welcomeConfig.welcomeImage);
