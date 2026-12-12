@@ -80,7 +80,8 @@ export default {
                         .setURL('https://instagram.com/kamu')
                         .setStyle(ButtonStyle.Link)
                     );    
-                  
+
+                    console.log('WELCOME EMBED:', JSON.stringify(embed.toJSON()));
                     await channel.send({ 
                         content: messageContent,
                         embeds: [embed], 
