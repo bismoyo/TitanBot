@@ -41,9 +41,15 @@ export default {
                     welcomeConfig.welcomeEmbed?.title || 'Welcome To RF Online : Absolute Zero',
                     formatData
                 );
-                const embedFooter = welcomeConfig.welcomeEmbed?.footer
-                    ? formatWelcomeMessage(welcomeConfig.welcomeEmbed.footer, formatData)
-                    : `Welcome to ${guild.name}!`;
+                const rawFooter = typeof welcomeConfig.welcomeEmbed?.footer === 'string'
+                    ? welcomeConfig.welcomeEmbed.footer
+                    : welcomeConfig.welcomeEmbed?.footer?.text;
+
+                const embedFooter = rawFooter
+                    ? formatWelcomeMessage(rawFooter, formatData)
+                    : `${guild.name} • Automatic Welcome`;
+
+                const showTimestamp = welcomeConfig.welcomeEmbed?.timestamp ?? true;
 
                 const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
@@ -57,11 +63,11 @@ export default {
                         .setTitle(embedTitle)
                         .setDescription(welcomeMessage)
                         .setThumbnail(user.displayAvatarURL())
-                        .addFields(
-                            { name: 'Absolute Zero Bot • Automatic Welcome' }
-                        )
-                        .setTimestamp()
                         .setFooter({ text: embedFooter });
+
+                    if (showTimestamp) {
+                        embed.setTimestamp();
+                    }
                     
                     if (welcomeConfig.welcomeImage) {
                         embed.setImage(welcomeConfig.welcomeImage);
