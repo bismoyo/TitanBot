@@ -22,6 +22,12 @@ const MAX_TRACKED_COOLDOWNS = 10000;
 export default {
     name: 'voiceStateUpdate',
     async execute(oldState, newState, client) {
+        // Harus dijalankan SEBELUM early-return join-to-create di bawah,
+        // kalau tidak auto-pause/resume musik tidak pernah jalan saat joinToCreate nonaktif.
+        handleMusicVoiceState(client, oldState, newState).catch((error) => {
+            logger.error('Music voice state handler error:', error);
+        });
+
         if (newState.member.user.bot) return;
 
         const guildId = newState.guild.id;
@@ -285,11 +291,6 @@ userLimit: userLimit === 0 ? undefined : userLimit,
             }
         }
 
-        if (client.config?.features?.music) {
-            handleMusicVoiceState(client, oldState, newState).catch((error) => {
-                logger.error('Music voice state handler error:', error);
-            });
-        }
     }
 };
 
