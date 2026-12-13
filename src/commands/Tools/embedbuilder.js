@@ -483,26 +483,36 @@ async function handleSetImages(selectInteraction, rootInteraction, state) {
 
   const imageSelect = new StringSelectMenuBuilder()
     .setCustomId(pickId)
-    .setPlaceholder('What would you like to change?')
+    .setPlaceholder('Pilih cara pasang atau hapus gambar...')
     .addOptions(
       new StringSelectMenuOptionBuilder()
-        .setLabel('Set Thumbnail')
-        .setDescription('Small image displayed in the top-right corner')
+        .setLabel('Upload Thumbnail (dari PC/HP)')
+        .setDescription('Tarik atau kirim file gambar langsung ke chat')
+        .setValue('upload_thumbnail')
+        .setEmoji('📁'),
+      new StringSelectMenuOptionBuilder()
+        .setLabel('Upload Large Image (dari PC/HP)')
+        .setDescription('Tarik atau kirim file banner langsung ke chat')
+        .setValue('upload_image')
+        .setEmoji('📂'),
+      new StringSelectMenuOptionBuilder()
+        .setLabel('Set Thumbnail (via URL)')
+        .setDescription('Pasang thumbnail memakai link https://')
         .setValue('set_thumbnail')
         .setEmoji('🖼️'),
       new StringSelectMenuOptionBuilder()
-        .setLabel('Set Large Image')
-        .setDescription('Full-width banner image at the bottom')
+        .setLabel('Set Large Image (via URL)')
+        .setDescription('Pasang banner besar memakai link https://')
         .setValue('set_image')
         .setEmoji('📸'),
       new StringSelectMenuOptionBuilder()
         .setLabel('Clear Thumbnail')
-        .setDescription('Remove the current thumbnail')
+        .setDescription('Hapus thumbnail saat ini')
         .setValue('clear_thumbnail')
         .setEmoji('🗑️'),
       new StringSelectMenuOptionBuilder()
         .setLabel('Clear Large Image')
-        .setDescription('Remove the current large image')
+        .setDescription('Hapus large image saat ini')
         .setValue('clear_image')
         .setEmoji('🗑️'),
     );
@@ -511,7 +521,7 @@ async function handleSetImages(selectInteraction, rootInteraction, state) {
     embeds: [
       new EmbedBuilder()
         .setTitle('Set Images')
-        .setDescription('Choose which image to set or remove.')
+        .setDescription('Pilih untuk **upload langsung dari komputer/HP** atau masukkan lewat URL.')
         .addFields(
           { name: 'Thumbnail', value: state.thumbnail ? '✅ Set' : '`Not set`', inline: true },
           { name: 'Large Image', value: state.image ? '✅ Set' : '`Not set`', inline: true },
@@ -545,6 +555,55 @@ async function handleSetImages(selectInteraction, rootInteraction, state) {
         return;
       }
 
+      // Mode Upload File langsung dari komputer/HP
+      if (pick === 'upload_thumbnail' || pick === 'upload_image') {
+        const isThumb = pick === 'upload_thumbnail';
+        await imgInter.reply({
+          content: `📤 Silakan **tarik (drag & drop) atau kirim file gambar** untuk **${isThumb ? 'Thumbnail' : 'Large Image'}** ke channel ini dalam 60 detik.`,
+          flags: MessageFlags.Ephemeral,
+        });
+
+        const collected = await rootInteraction.channel
+          .awaitMessages({
+            filter: m => m.author.id === imgInter.user.id && m.attachments.size > 0,
+            max: 1,
+            time: 60_000,
+          })
+          .catch(() => null);
+
+        const msg = collected?.first();
+        if (!msg) {
+          await imgInter.followUp({
+            content: '⏱️ Waktu upload habis (60 detik). Klik **Set Images** lagi jika ingin mencoba ulang.',
+            flags: MessageFlags.Ephemeral,
+          }).catch(() => {});
+          return;
+        }
+
+        const attachment = msg.attachments.find(a =>
+          a.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(a.name || ''),
+        );
+
+        if (!attachment) {
+          await imgInter.followUp({
+            content: '❌ File yang dikirim bukan gambar (gunakan PNG, JPG, GIF, atau WEBP).',
+            flags: MessageFlags.Ephemeral,
+          }).catch(() => {});
+          return;
+        }
+
+        if (isThumb) state.thumbnail = attachment.url;
+        else state.image = attachment.url;
+
+        await refreshDashboard(rootInteraction, state);
+        await imgInter.followUp({
+          content: `✅ **${isThumb ? 'Thumbnail' : 'Large Image'}** berhasil dipasang! *(Jangan hapus pesan gambar yang baru dikirim agar gambar di embed tidak hilang.)*`,
+          flags: MessageFlags.Ephemeral,
+        }).catch(() => {});
+        return;
+      }
+
+      // Mode URL
       const isThumb = pick === 'set_thumbnail';
       const urlModal = new ModalBuilder()
         .setCustomId(modalId)
@@ -590,195 +649,6 @@ async function handleSetImages(selectInteraction, rootInteraction, state) {
       logger.warn('Embed builder image picker interaction failed:', error.message);
     }
   });
-}
-
-async function handleAddField(selectInteraction, rootInteraction, state) {
-    if (state.fields.length >= MAX_FIELDS) {
-        await selectInteraction.deferUpdate();
-        await replyUserError(selectInteraction, {
-            type: ErrorTypes.VALIDATION,
-            message: `Embeds can have a maximum of ${MAX_FIELDS} fields.`,
-        });
-        return;
-    }
-
-    const modal = new ModalBuilder()
-        .setCustomId('eb_add_field')
-        .setTitle('Add Field');
-
-    const fieldNameLabel = new LabelBuilder()
-        .setLabel('Field Name (max 256 characters)')
-        .setTextInputComponent(
-            new TextInputBuilder()
-                .setCustomId('field_name')
-                .setStyle(TextInputStyle.Short)
-                .setMaxLength(256)
-                .setRequired(true)
-                .setPlaceholder('Field Title'),
-        );
-
-    const fieldValueLabel = new LabelBuilder()
-        .setLabel('Field Value (max 1024 characters)')
-        .setTextInputComponent(
-            new TextInputBuilder()
-                .setCustomId('field_value')
-                .setStyle(TextInputStyle.Paragraph)
-                .setMaxLength(1024)
-                .setRequired(true)
-                .setPlaceholder('Field content goes here...'),
-        );
-
-    const inlineRadio = new RadioGroupBuilder()
-        .setCustomId('field_inline')
-        .setRequired(false)
-        .addOptions([
-            { label: 'No — full width', value: 'no' },
-            { label: 'Yes — side-by-side', value: 'yes' },
-        ]);
-
-    const inlineLabel = new LabelBuilder()
-        .setLabel('Display inline?')
-        .setRadioGroupComponent(inlineRadio);
-
-    modal.addLabelComponents(fieldNameLabel, fieldValueLabel, inlineLabel);
-
-    const shown = await InteractionHelper.safeShowModal(selectInteraction, modal);
-    if (!shown) return;
-
-    const submitted = await selectInteraction
-        .awaitModalSubmit({
-            filter: i => i.customId === 'eb_add_field' && i.user.id === selectInteraction.user.id,
-            time: 120_000,
-        })
-        .catch(() => null);
-
-    if (!submitted) return;
-
-    const name     = submitted.fields.getTextInputValue('field_name').trim();
-    const value    = submitted.fields.getTextInputValue('field_value').trim();
-    const inline   = submitted.fields.getRadioGroup('field_inline') === 'yes';
-
-    state.fields.push({ name, value, inline });
-
-    await submitted.deferUpdate().catch(() => {});
-    await refreshDashboard(rootInteraction, state);
-}
-
-async function handleEditField(selectInteraction, rootInteraction, state) {
-    await selectInteraction.deferUpdate();
-
-    const pickSelect = new StringSelectMenuBuilder()
-        .setCustomId('eb_edit_field_pick')
-        .setPlaceholder('Select a field to edit...')
-        .addOptions(
-            state.fields.slice(0, 25).map((f, i) =>
-                new StringSelectMenuOptionBuilder()
-                    .setLabel(`${i + 1}. ${f.name.substring(0, 50)}`)
-                    .setDescription(
-                        `${f.value.substring(0, 80)}${f.value.length > 80 ? '…' : ''} · ${f.inline ? 'Inline' : 'Block'}`,
-                    )
-                    .setValue(String(i))
-                    .setEmoji('📝'),
-            ),
-        );
-
-    await selectInteraction.followUp({
-        embeds: [
-            new EmbedBuilder()
-                .setTitle('Edit Field')
-                .setDescription('Select the field you want to modify.')
-                .setColor(getColor('info')),
-        ],
-        components: [new ActionRowBuilder().addComponents(pickSelect)],
-        flags: MessageFlags.Ephemeral,
-    });
-
-    const pickCollector = rootInteraction.channel.createMessageComponentCollector({
-        componentType: ComponentType.StringSelect,
-        filter: i =>
-            i.user.id === selectInteraction.user.id && i.customId === 'eb_edit_field_pick',
-        time: 60_000,
-        max: 1,
-    });
-
-    pickCollector.on('collect', async pickInter => {
-        try {
-        const idx   = parseInt(pickInter.values[0], 10);
-        const field = state.fields[idx];
-        if (!field) { await pickInter.deferUpdate(); return; }
-
-        const modal = new ModalBuilder()
-            .setCustomId('eb_edit_field_modal')
-            .setTitle(`Edit Field ${idx + 1}`);
-
-        const editNameLabel = new LabelBuilder()
-            .setLabel('Field Name')
-            .setTextInputComponent(
-                new TextInputBuilder()
-                    .setCustomId('field_name')
-                    .setStyle(TextInputStyle.Short)
-                    .setValue(field.name)
-                    .setMaxLength(256)
-                    .setRequired(true),
-            );
-
-        const editValueLabel = new LabelBuilder()
-            .setLabel('Field Value')
-            .setTextInputComponent(
-                new TextInputBuilder()
-                    .setCustomId('field_value')
-                    .setStyle(TextInputStyle.Paragraph)
-                    .setValue(field.value.substring(0, 4000))
-                    .setMaxLength(1024)
-                    .setRequired(true),
-            );
-
-        const editInlineRadio = new RadioGroupBuilder()
-            .setCustomId('field_inline')
-            .setRequired(false)
-            .addOptions([
-                { label: 'No — full width', value: 'no' },
-                { label: 'Yes — side-by-side', value: 'yes' },
-            ]);
-        
-        if (field.inline) {
-            editInlineRadio.setOptions([
-                { label: 'No — full width', value: 'no' },
-                { label: 'Yes — side-by-side', value: 'yes', default: true },
-            ]);
-        }
-
-        const editInlineLabel = new LabelBuilder()
-            .setLabel('Display inline?')
-            .setRadioGroupComponent(editInlineRadio);
-
-        modal.addLabelComponents(editNameLabel, editValueLabel, editInlineLabel);
-
-        const shown = await InteractionHelper.safeShowModal(pickInter, modal);
-        if (!shown) return;
-
-        const submitted = await pickInter
-            .awaitModalSubmit({
-                filter: i =>
-                    i.customId === 'eb_edit_field_modal' && i.user.id === pickInter.user.id,
-                time: 120_000,
-            })
-            .catch(() => null);
-
-        if (!submitted) return;
-
-        const name   = submitted.fields.getTextInputValue('field_name').trim();
-        const value  = submitted.fields.getTextInputValue('field_value').trim();
-        const inline = submitted.fields.getRadioGroup('field_inline') === 'yes';
-
-        state.fields[idx] = { name, value, inline };
-
-        await submitted.deferUpdate().catch(() => {});
-        await refreshDashboard(rootInteraction, state);
-        } catch (error) {
-            logger.warn('Embed builder field edit interaction failed:', error.message);
-        }
-    });
 }
 
 async function handleRemoveField(selectInteraction, rootInteraction, state) {
