@@ -8,6 +8,14 @@ import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inv
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 
+function getBotFooterIconUrl(client, guild) {
+  return (
+    client?.user?.displayAvatarURL({ extension: 'png', size: 128 }) ||
+    guild?.iconURL({ extension: 'png', size: 128 }) ||
+    undefined
+  );
+}
+
 export default {
   name: Events.GuildMemberAdd,
   once: false,
@@ -15,6 +23,7 @@ export default {
   async execute(member) {
     try {
       const { guild, user } = member;
+      const footerIconUrl = getBotFooterIconUrl(member.client, guild);
 
       const config = await getGuildConfig(member.client, guild.id);
       const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
@@ -59,7 +68,10 @@ export default {
               .setTitle(embedTitle)
               .setDescription(welcomeMessage)
               .setThumbnail(user.displayAvatarURL())
-              .setFooter({ text: embedFooter });
+              .setFooter({
+                text: embedFooter,
+                iconURL: footerIconUrl,
+              });
 
             if (showTimestamp) {
               embed.setTimestamp();
@@ -146,44 +158,47 @@ export default {
 
       try {
         const neatInviteEmbed = new EmbedBuilder()
-        .setColor(getColor('success'))
-        .setAuthor({ name: '✅ Member Joined via Invite' })
-        .setDescription(`${user.toString()} joined the server.`)
-        .setThumbnail(user.displayAvatarURL({ dynamic: true }))
-        .addFields(
-          {
-            name: '📨 Invited By',
-            value: invitedByValue,
-            inline: false,
-          },
-          {
-            name: '🔗 Invite Code',
-            value: inviteCodeValue,
-            inline: false,
-          },
-          {
-            name: '🙋 Joiner',
-            value: `${user.toString()} (${displayHandle})\nID: \`${user.id}\``,
-            inline: false,
-          },
-          {
-            name: '🗓️ Account Created',
-            value: `<t:${createdUnix}:R> (<t:${createdUnix}:D>)`,
-            inline: false,
-          },
-          {
-            name: '📥 Joined Server',
-            value: `<t:${joinedUnix}:R> (<t:${joinedUnix}:D>)`,
-            inline: false,
-          },
-          {
-            name: '👥 Member Count',
-            value: `${guild.memberCount}`,
-            inline: false,
-          },
-        )
-        .setFooter({ text: `${guild.name} • Invite Log` })
-        .setTimestamp();
+          .setColor(getColor('success'))
+          .setAuthor({ name: 'Member Joined via Invite' })
+          .setDescription(`${user.toString()} joined the server.`)
+          .setThumbnail(user.displayAvatarURL({ dynamic: true }))
+          .addFields(
+            {
+              name: 'Joiner',
+              value: `${user.toString()} (${displayHandle})\nID: \`${user.id}\``,
+              inline: false,
+            },
+            {
+              name: 'Invited By',
+              value: invitedByValue,
+              inline: false,
+            },
+            {
+              name: 'Invite Code',
+              value: inviteCodeValue,
+              inline: false,
+            },
+            {
+              name: 'Account Created',
+              value: `<t:${createdUnix}:R> (<t:${createdUnix}:D>)`,
+              inline: false,
+            },
+            {
+              name: 'Joined Server',
+              value: `<t:${joinedUnix}:R> (<t:${joinedUnix}:D>)`,
+              inline: false,
+            },
+            {
+              name: 'Member Count',
+              value: `${guild.memberCount}`,
+              inline: false,
+            },
+          )
+          .setFooter({
+            text: `${guild.name} • Invite Log`,
+            iconURL: footerIconUrl,
+          })
+          .setTimestamp();
 
         const auditChannelId =
           config?.logging?.channels?.audit ||
