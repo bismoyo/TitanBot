@@ -3,8 +3,8 @@ import { getColor, botConfig } from '../config/bot.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getWelcomeConfig } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
-import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
-import { resolveUsedInvite } from '../services/inviteTrackerService.js';
+import { EVENT_TYPES } from '../services/loggingService.js';
+import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inviteTrackerService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 
@@ -24,8 +24,7 @@ export default {
         const channel = guild.channels.cache.get(welcomeChannelId);
         const me = guild.members.me;
         const permissions = channel?.isTextBased?.() && me ? channel.permissionsFor(me) : null;
-        // Skip only the welcome message if permissions are missing; the rest of the
-        // join pipeline (auto-role, verification, logging) must still run.
+
         if (permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
           const formatData = { user, guild, member };
           const welcomeMessage = formatWelcomeMessage(
@@ -123,35 +122,93 @@ export default {
       }
 
       const inviteInfo = await resolveUsedInvite(member);
+      const activeInvitesCount = inviteInfo.inviterId
+        ? getInviterActiveInvitesCount(guild.id, inviteInfo.inviterId)
+        : null;
 
-      let invitedByText = 'Unknown / Direct join';
-      if (inviteInfo.type === 'invite') {
-        const inviterPart = inviteInfo.inviterId ? `<@${inviteInfo.inviterId}> (\`${inviteInfo.inviterId}\`)` : 'Unknown user';
-        const usesPart = typeof inviteInfo.uses === 'number' ? ` • **Uses:** ${inviteInfo.uses}` : '';
-        invitedByText = `${inviterPart} via code \`${inviteInfo.code}\`${usesPart}`;
-      } else if (inviteInfo.type === 'vanity') {
-        invitedByText = `Vanity URL (\`${inviteInfo.code}\`)`;
-      }
+      const invitedByValue = inviteInfo.type === 'invite'
+        ? [
+            inviteInfo.inviterId
+              ? `${user ? `<@${inviteInfo.inviterId}>` : 'Unknown'} (\`${inviteInfo.inviterId}\`)`
+              : 'Unknown user',
+            typeof activeInvitesCount === 'number' ? `Active Invites: ${activeInvitesCount}` : null,
+          ].filter(Boolean).join('\n')
+        : inviteInfo.type === 'vanity'
+          ? `Vanity URL (\`${inviteInfo.code || 'Vanity'}\`)`
+          : 'Unknown / Direct join';
+
+      const inviteCodeValue = inviteInfo.code ? `\`${inviteInfo.code}\`` : '`None`';
+      const createdUnix = Math.floor(user.createdTimestamp / 1000);
+      const joinedUnix = Math.floor((member.joinedTimestamp || Date.now()) / 1000);
+      const displayHandle = user.displayName && user.displayName !== user.username
+        ? `${user.username} / ${user.displayName}`
+        : user.username;
 
       try {
-        await logEvent({
-          client: member.client,
-          guildId: guild.id,
-          eventType: EVENT_TYPES.MEMBER_JOIN,
-          data: {
-            title: 'User joined',
-            lines: [
-              `**User:** ${user.toString()} (${user.displayName !== user.username ? `@${user.displayName}` : user.tag})`,
-              `**ID:** \`${user.id}\``,
-              `**Created:** <t:${Math.floor(user.createdTimestamp / 1000)}:R>`,
-              `**Members:** ${guild.memberCount}`,
-              `**Invited by:** ${invitedByText}`,
-            ],
-            quoted: false,
-            thumbnail: user.displayAvatarURL({ dynamic: true }),
-            userId: user.id,
-          },
-        });
+        const neatInviteEmbed = new EmbedBuilder()
+          .setColor(getColor('success'))
+          .setAuthor({ name: 'Member Joined via Invite' })
+          .setDescription(`${user.toString()} joined the server.`)
+          .setThumbnail(user.displayAvatarURL({ dynamic: true }))
+          .addFields(
+            {
+              name: 'Joiner',
+              value: `${user.toString()} (${displayHandle})\nID: \`${user.id}\``,
+              inline: false,
+            },
+            {
+              name: 'Invited By',
+              value: invitedByValue,
+              inline: false,
+            },
+            {
+              name: 'Invite Code',
+              value: inviteCodeValue,
+              inline: false,
+            },
+            {
+              name: 'Account Created',
+              value: `<t:${createdUnix}:R> (<t:${createdUnix}:D>)`,
+              inline: false,
+            },
+            {
+              name: 'Joined Server',
+              value: `<t:${joinedUnix}:R> (<t:${joinedUnix}:D>)`,
+              inline: false,
+            },
+            {
+              name: 'Member Count',
+              value: `${guild.memberCount}`,
+              inline: false,
+            },
+          )
+          .setFooter({ text: `${guild.name} • Invite Log` })
+          .setTimestamp();
+
+        const auditChannelId =
+          config?.logging?.channels?.audit ||
+          config?.logging?.channelId ||
+          config?.auditLogChannelId;
+
+        if (auditChannelId) {
+          const auditChannel =
+            guild.channels.cache.get(auditChannelId) ??
+            await guild.channels.fetch(auditChannelId).catch(() => null);
+          const me = guild.members.me;
+          const perms = auditChannel?.isTextBased?.() && me
+            ? auditChannel.permissionsFor(me)
+            : null;
+
+          if (perms?.has([
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.EmbedLinks,
+          ])) {
+            await auditChannel.send({ embeds: [neatInviteEmbed] });
+          }
+        } else {
+          logger.debug(`No audit channel configured for ${EVENT_TYPES.MEMBER_JOIN} in guild ${guild.id}`);
+        }
       } catch (error) {
         logger.debug('Error logging member join:', error);
       }
