@@ -63,6 +63,20 @@ export function removeCachedInvite(invite) {
   }
 }
 
+export function getInviterActiveInvitesCount(guildId, inviterId) {
+  if (!guildId || !inviterId) return 0;
+  const guildMap = inviteCache.get(guildId);
+  if (!guildMap) return 0;
+
+  let total = 0;
+  for (const item of guildMap.values()) {
+    if (item.inviterId === inviterId) {
+      total += item.uses ?? 0;
+    }
+  }
+  return total;
+}
+
 /**
  * Mendeteksi invite mana yang dipakai saat `member` bergabung.
  * Mengembalikan { type: 'invite' | 'vanity' | 'unknown', code, inviterId, uses, channelId }
