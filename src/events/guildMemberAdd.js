@@ -146,44 +146,44 @@ export default {
 
       try {
         const neatInviteEmbed = new EmbedBuilder()
-          .setColor(getColor('success'))
-          .setAuthor({ name: 'Member Joined via Invite' })
-          .setDescription(`${user.toString()} joined the server.`)
-          .setThumbnail(user.displayAvatarURL({ dynamic: true }))
-          .addFields(
-            {
-              name: 'Joiner',
-              value: `${user.toString()} (${displayHandle})\nID: \`${user.id}\``,
-              inline: false,
-            },
-            {
-              name: 'Invited By',
-              value: invitedByValue,
-              inline: false,
-            },
-            {
-              name: 'Invite Code',
-              value: inviteCodeValue,
-              inline: false,
-            },
-            {
-              name: 'Account Created',
-              value: `<t:${createdUnix}:R> (<t:${createdUnix}:D>)`,
-              inline: false,
-            },
-            {
-              name: 'Joined Server',
-              value: `<t:${joinedUnix}:R> (<t:${joinedUnix}:D>)`,
-              inline: false,
-            },
-            {
-              name: 'Member Count',
-              value: `${guild.memberCount}`,
-              inline: false,
-            },
-          )
-          .setFooter({ text: `${guild.name} • Invite Log` })
-          .setTimestamp();
+        .setColor(getColor('success'))
+        .setAuthor({ name: '✅ Member Joined via Invite' })
+        .setDescription(`${user.toString()} joined the server.`)
+        .setThumbnail(user.displayAvatarURL({ dynamic: true }))
+        .addFields(
+          {
+            name: '📨 Invited By',
+            value: invitedByValue,
+            inline: false,
+          },
+          {
+            name: '🔗 Invite Code',
+            value: inviteCodeValue,
+            inline: false,
+          },
+          {
+            name: '🙋 Joiner',
+            value: `${user.toString()} (${displayHandle})\nID: \`${user.id}\``,
+            inline: false,
+          },
+          {
+            name: '🗓️ Account Created',
+            value: `<t:${createdUnix}:R> (<t:${createdUnix}:D>)`,
+            inline: false,
+          },
+          {
+            name: '📥 Joined Server',
+            value: `<t:${joinedUnix}:R> (<t:${joinedUnix}:D>)`,
+            inline: false,
+          },
+          {
+            name: '👥 Member Count',
+            value: `${guild.memberCount}`,
+            inline: false,
+          },
+        )
+        .setFooter({ text: `${guild.name} • Invite Log` })
+        .setTimestamp();
 
         const auditChannelId =
           config?.logging?.channels?.audit ||
