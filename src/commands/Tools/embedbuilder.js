@@ -26,20 +26,20 @@ import { TitanBotError, replyUserError, ErrorTypes } from '../../utils/errorHand
 import { getColor } from '../../config/bot.js';
 
 const MAX_FIELDS = 25;
-const IDLE_TIMEOUT = 900_000; 
+const IDLE_TIMEOUT = 900_000;
 
 const COLOR_PRESETS = [
-    { label: 'Primary (Blue)',        value: '#336699', emoji: '' },
-    { label: 'Success (Green)',       value: '#57F287', emoji: '' },
-    { label: 'Error (Red)',           value: '#ED4245', emoji: '' },
-    { label: 'Warning (Yellow)',      value: '#FEE75C', emoji: '' },
-    { label: 'Info (Bright Blue)',    value: '#3498DB', emoji: '' },
-    { label: 'Blurple (Discord)',     value: '#5865F2', emoji: '' },
-    { label: 'Fuchsia',              value: '#EB459E', emoji: '' },
-    { label: 'Gold',                  value: '#F1C40F', emoji: '' },
-    { label: 'White',                 value: '#FFFFFF', emoji: '' },
-    { label: 'Dark',                  value: '#202225', emoji: '' },
-    { label: 'Custom Hex...',         value: '__custom__', emoji: '' },
+    { label: 'Primary (Blue)',        value: '#336699', emoji: '🔵' },
+    { label: 'Success (Green)',       value: '#57F287', emoji: '🟢' },
+    { label: 'Error (Red)',           value: '#ED4245', emoji: '🔴' },
+    { label: 'Warning (Yellow)',      value: '#FEE75C', emoji: '🟡' },
+    { label: 'Info (Bright Blue)',    value: '#3498DB', emoji: '🩵' },
+    { label: 'Blurple (Discord)',     value: '#5865F2', emoji: '🟣' },
+    { label: 'Fuchsia',               value: '#EB459E', emoji: '🩷' },
+    { label: 'Gold',                  value: '#F1C40F', emoji: '🟨' },
+    { label: 'White',                 value: '#FFFFFF', emoji: '⚪' },
+    { label: 'Dark',                  value: '#202225', emoji: '⚫' },
+    { label: 'Custom Hex...',         value: '__custom__', emoji: '🎨' },
 ];
 
 function isValidUrl(str) {
@@ -93,13 +93,14 @@ function buildPreviewEmbed(state) {
     if (state.timestamp) embed.setTimestamp();
 
     if (state.fields.length > 0) embed.addFields(state.fields.slice(0, 25));
-    
+
     if (
         !state.title &&
         !state.description &&
         state.fields.length === 0 &&
         !state.author?.name &&
-        !state.image && !state.thumbnail
+        !state.image &&
+        !state.thumbnail
     ) {
         embed.setDescription('*(Empty — use the menu below to add content)*');
     }
@@ -112,11 +113,11 @@ function buildDashboardEmbed(state) {
         str.length > n ? str.substring(0, n) + '…' : str;
 
     const lines = [
-        `**Title** › ${state.title ?`\`${trunc(state.title, 40)}\`` : '`Not set`'}`,
-        `**Description** › ${state.description ?`${state.description.length} character(s)`: '`Not set`'}`,
-        `**Color** › ${state.color ?`\`${state.color}\`` : '`Default`'}`,
-        `**Author** › ${state.author?.name ?`\`${trunc(state.author.name, 30)}\`` : '`Not set`'}`,
-        `**Footer** › ${state.footer?.text ?`\`${trunc(state.footer.text, 30)}\`` : '`Not set`'}`,
+        `**Title** › ${state.title ? `\`${trunc(state.title, 40)}\`` : '`Not set`'}`,
+        `**Description** › ${state.description ? `${state.description.length} character(s)` : '`Not set`'}`,
+        `**Color** › ${state.color ? `\`${state.color}\`` : '`Default`'}`,
+        `**Author** › ${state.author?.name ? `\`${trunc(state.author.name, 30)}\`` : '`Not set`'}`,
+        `**Footer** › ${state.footer?.text ? `\`${trunc(state.footer.text, 30)}\`` : '`Not set`'}`,
         `**Thumbnail** › ${state.thumbnail ? '✅ Set' : '`Not set`'}`,
         `**Image** › ${state.image ? '✅ Set' : '`Not set`'}`,
         `**Timestamp** › ${state.timestamp ? '✅ Enabled' : '`Disabled`'}`,
@@ -127,7 +128,7 @@ function buildDashboardEmbed(state) {
         .setTitle('Embed Builder — Control Panel')
         .setDescription(lines.join('\n'))
         .setColor(getColor('info'))
-        .setFooter({ text: 'The preview above updates live · Closes after 5 min of inactivity' });
+        .setFooter({ text: 'The preview above updates live · Closes after 15 min of inactivity' });
 }
 
 function buildMainMenu(state) {
@@ -180,6 +181,16 @@ function buildMainMenu(state) {
     );
 
     const tertiaryRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId('eb_main_set_author')
+            .setLabel('Set Author')
+            .setStyle(ButtonStyle.Secondary)
+            .setEmoji('👤'),
+        new ButtonBuilder()
+            .setCustomId('eb_main_set_footer')
+            .setLabel('Set Footer')
+            .setStyle(ButtonStyle.Secondary)
+            .setEmoji('🔻'),
         new ButtonBuilder()
             .setCustomId('eb_main_reorder_fields')
             .setLabel('Reorder Fields')
@@ -262,13 +273,14 @@ async function handleSetColor(selectInteraction, rootInteraction, state) {
         .setCustomId('eb_color_pick')
         .setPlaceholder('Choose a color...')
         .addOptions(
-            COLOR_PRESETS.map(c =>
-                new StringSelectMenuOptionBuilder()
+            COLOR_PRESETS.map(c => {
+                const opt = new StringSelectMenuOptionBuilder()
                     .setLabel(c.label)
                     .setValue(c.value)
-                    .setEmoji(c.emoji)
-                    .setDescription(c.value !== '__custom__' ? c.value : 'Enter your own #RRGGBB value'),
-            ),
+                    .setDescription(c.value !== '__custom__' ? c.value : 'Enter your own #RRGGBB value');
+                if (c.emoji) opt.setEmoji(c.emoji);
+                return opt;
+            }),
         );
 
     await selectInteraction.followUp({
@@ -294,55 +306,55 @@ async function handleSetColor(selectInteraction, rootInteraction, state) {
 
     colorCollector.on('collect', async colorInter => {
         try {
-        const picked = colorInter.values[0];
+            const picked = colorInter.values[0];
 
-        if (picked === '__custom__') {
-            const hexModal = new ModalBuilder()
-                .setCustomId('eb_custom_hex')
-                .setTitle('Custom Color')
-                .addComponents(
-                    new ActionRowBuilder().addComponents(
-                        new TextInputBuilder()
-                            .setCustomId('hex_value')
-                            .setLabel('Hex Color Code')
-                            .setStyle(TextInputStyle.Short)
-                            .setPlaceholder('#5865F2')
-                            .setMaxLength(7)
-                            .setMinLength(7)
-                            .setRequired(true),
-                    ),
-                );
+            if (picked === '__custom__') {
+                const hexModal = new ModalBuilder()
+                    .setCustomId('eb_custom_hex')
+                    .setTitle('Custom Color')
+                    .addComponents(
+                        new ActionRowBuilder().addComponents(
+                            new TextInputBuilder()
+                                .setCustomId('hex_value')
+                                .setLabel('Hex Color Code')
+                                .setStyle(TextInputStyle.Short)
+                                .setPlaceholder('#5865F2')
+                                .setMaxLength(7)
+                                .setMinLength(7)
+                                .setRequired(true),
+                        ),
+                    );
 
-            const shown = await InteractionHelper.safeShowModal(colorInter, hexModal);
-            if (!shown) return;
+                const shown = await InteractionHelper.safeShowModal(colorInter, hexModal);
+                if (!shown) return;
 
-            const hexSubmit = await colorInter
-                .awaitModalSubmit({
-                    filter: i =>
-                        i.customId === 'eb_custom_hex' && i.user.id === colorInter.user.id,
-                    time: 60_000,
-                })
-                .catch(() => null);
+                const hexSubmit = await colorInter
+                    .awaitModalSubmit({
+                        filter: i =>
+                            i.customId === 'eb_custom_hex' && i.user.id === colorInter.user.id,
+                        time: 60_000,
+                    })
+                    .catch(() => null);
 
-            if (!hexSubmit) return;
+                if (!hexSubmit) return;
 
-            const hex = hexSubmit.fields.getTextInputValue('hex_value').trim();
-            if (!isValidHex(hex)) {
-                await replyUserError(hexSubmit, {
-                    type: ErrorTypes.USER_INPUT,
-                    message: `\`${hex}\` is not a valid hex color. Use the format \`#RRGGBB\` (e.g. \`#5865F2\`).`,
-                });
-                return;
+                const hex = hexSubmit.fields.getTextInputValue('hex_value').trim();
+                if (!isValidHex(hex)) {
+                    await replyUserError(hexSubmit, {
+                        type: ErrorTypes.USER_INPUT,
+                        message: `\`${hex}\` is not a valid hex color. Use the format \`#RRGGBB\` (e.g. \`#5865F2\`).`,
+                    });
+                    return;
+                }
+
+                state.color = hex;
+                await hexSubmit.deferUpdate().catch(() => {});
+            } else {
+                state.color = picked;
+                await colorInter.deferUpdate().catch(() => {});
             }
 
-            state.color = hex;
-            await hexSubmit.deferUpdate().catch(() => {});
-        } else {
-            state.color = picked;
-            await colorInter.deferUpdate().catch(() => {});
-        }
-
-        await refreshDashboard(rootInteraction, state);
+            await refreshDashboard(rootInteraction, state);
         } catch (error) {
             logger.warn('Embed builder color picker interaction failed:', error.message);
         }
@@ -477,136 +489,292 @@ async function handleSetFooter(selectInteraction, rootInteraction, state) {
 }
 
 async function handleSetImages(selectInteraction, rootInteraction, state) {
-  await selectInteraction.deferUpdate().catch(() => {});
+    await selectInteraction.deferUpdate().catch(() => {});
 
-  const sessionId = Date.now().toString(36);
-  const pickId = `eb_image_pick_${sessionId}`;
-  const modalId = `eb_image_modal_${sessionId}`;
+    const sessionId = Date.now().toString(36);
+    const pickId = `eb_image_pick_${sessionId}`;
+    const modalId = `eb_image_modal_${sessionId}`;
 
-  const imageSelect = new StringSelectMenuBuilder()
-    .setCustomId(pickId)
-    .setPlaceholder('Pilih gambar yang ingin diatur...')
-    .addOptions(
-      new StringSelectMenuOptionBuilder()
-        .setLabel('Set Thumbnail')
-        .setDescription('Gambar kecil di pojok kanan atas embed')
-        .setValue('set_thumbnail')
-        .setEmoji('🖼️'),
-      new StringSelectMenuOptionBuilder()
-        .setLabel('Set Large Image')
-        .setDescription('Banner besar di bagian bawah embed')
-        .setValue('set_image')
-        .setEmoji('📸'),
-    );
-
-  await selectInteraction.followUp({
-    embeds: [
-      new EmbedBuilder()
-        .setTitle('Set Images')
-        .setDescription('Pilih **Thumbnail** atau **Large Image** untuk membuka form URL / Upload File.')
-        .addFields(
-          { name: 'Thumbnail', value: state.thumbnail ? '✅ Set' : '`Not set`', inline: true },
-          { name: 'Large Image', value: state.image ? '✅ Set' : '`Not set`', inline: true },
-        )
-        .setColor(getColor('info')),
-    ],
-    components: [new ActionRowBuilder().addComponents(imageSelect)],
-    flags: MessageFlags.Ephemeral,
-  });
-
-  const imgMenuCollector = rootInteraction.channel.createMessageComponentCollector({
-    componentType: ComponentType.StringSelect,
-    filter: i => i.user.id === selectInteraction.user.id && i.customId === pickId,
-    time: 60_000,
-    max: 1,
-  });
-
-  imgMenuCollector.on('collect', async imgInter => {
-    try {
-      const isThumb = imgInter.values[0] === 'set_thumbnail';
-      const currentUrl = isThumb ? (state.thumbnail || '') : (state.image || '');
-
-      const infoText = new TextDisplayBuilder().setContent(
-        'Provide a direct image URL **or** upload a file below. If both are given, the uploaded file takes priority. Leave the URL blank and skip the upload to remove the image.',
-      );
-
-      const urlLabel = new LabelBuilder()
-        .setLabel('Image URL (optional)')
-        .setTextInputComponent(
-          new TextInputBuilder()
-            .setCustomId('image_url')
-            .setStyle(TextInputStyle.Short)
-            .setValue(currentUrl)
-            .setRequired(false)
-            .setPlaceholder('https://example.com/image.png'),
+    const imageSelect = new StringSelectMenuBuilder()
+        .setCustomId(pickId)
+        .setPlaceholder('Pilih gambar yang ingin diatur...')
+        .addOptions(
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Set Thumbnail')
+                .setDescription('Gambar kecil di pojok kanan atas embed')
+                .setValue('set_thumbnail')
+                .setEmoji('🖼️'),
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Set Large Image')
+                .setDescription('Banner besar di bagian bawah embed')
+                .setValue('set_image')
+                .setEmoji('📸'),
         );
 
-      const fileLabel = new LabelBuilder()
-        .setLabel('Or upload an image file (optional)')
-        .setFileUploadComponent(
-          new FileUploadBuilder()
-            .setCustomId('image_file')
-            .setMaxValues(1)
-            .setRequired(false),
+    await selectInteraction.followUp({
+        embeds: [
+            new EmbedBuilder()
+                .setTitle('Set Images')
+                .setDescription('Pilih **Thumbnail** atau **Large Image** untuk membuka form URL / Upload File.')
+                .addFields(
+                    { name: 'Thumbnail', value: state.thumbnail ? '✅ Set' : '`Not set`', inline: true },
+                    { name: 'Large Image', value: state.image ? '✅ Set' : '`Not set`', inline: true },
+                )
+                .setColor(getColor('info')),
+        ],
+        components: [new ActionRowBuilder().addComponents(imageSelect)],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    const imgMenuCollector = rootInteraction.channel.createMessageComponentCollector({
+        componentType: ComponentType.StringSelect,
+        filter: i => i.user.id === selectInteraction.user.id && i.customId === pickId,
+        time: 60_000,
+        max: 1,
+    });
+
+    imgMenuCollector.on('collect', async imgInter => {
+        try {
+            const isThumb = imgInter.values[0] === 'set_thumbnail';
+            const currentUrl = isThumb ? (state.thumbnail || '') : (state.image || '');
+
+            const infoText = new TextDisplayBuilder().setContent(
+                'Provide a direct image URL **or** upload a file below. If both are given, the uploaded file takes priority. Leave the URL blank and skip the upload to remove the image.',
+            );
+
+            const urlLabel = new LabelBuilder()
+                .setLabel('Image URL (optional)')
+                .setTextInputComponent(
+                    new TextInputBuilder()
+                        .setCustomId('image_url')
+                        .setStyle(TextInputStyle.Short)
+                        .setValue(currentUrl)
+                        .setRequired(false)
+                        .setPlaceholder('https://example.com/image.png'),
+                );
+
+            const fileLabel = new LabelBuilder()
+                .setLabel('Or upload an image file (optional)')
+                .setFileUploadComponent(
+                    new FileUploadBuilder()
+                        .setCustomId('image_file')
+                        .setMaxValues(1)
+                        .setRequired(false),
+                );
+
+            const modal = new ModalBuilder()
+                .setCustomId(modalId)
+                .setTitle(isThumb ? 'Set Thumbnail' : 'Set Large Image')
+                .addTextDisplayComponents(infoText)
+                .addLabelComponents(urlLabel, fileLabel);
+
+            const shown = await InteractionHelper.safeShowModal(imgInter, modal);
+            if (!shown) return;
+
+            const submitted = await imgInter
+                .awaitModalSubmit({
+                    filter: i => i.customId === modalId && i.user.id === imgInter.user.id,
+                    time: 120_000,
+                })
+                .catch(() => null);
+            if (!submitted) return;
+
+            const uploadedFile = submitted.fields.getUploadedFiles('image_file')?.first();
+            const urlInput = submitted.fields.getTextInputValue('image_url').trim();
+
+            if (uploadedFile) {
+                const isImage =
+                    uploadedFile.contentType?.startsWith('image/') ||
+                    /\.(png|jpe?g|gif|webp)$/i.test(uploadedFile.name || '');
+
+                if (!isImage) {
+                    await replyUserError(submitted, {
+                        type: ErrorTypes.USER_INPUT,
+                        message: 'File yang diupload harus berupa gambar (PNG, JPG, GIF, atau WEBP).',
+                    });
+                    return;
+                }
+
+                if (isThumb) state.thumbnail = uploadedFile.url;
+                else state.image = uploadedFile.url;
+            } else if (urlInput) {
+                if (!isValidUrl(urlInput)) {
+                    await replyUserError(submitted, {
+                        type: ErrorTypes.USER_INPUT,
+                        message: 'Image URL must be a valid `https://` link to a publicly accessible image.',
+                    });
+                    return;
+                }
+
+                if (isThumb) state.thumbnail = urlInput;
+                else state.image = urlInput;
+            } else {
+                if (isThumb) state.thumbnail = null;
+                else state.image = null;
+            }
+
+            await submitted.deferUpdate().catch(() => {});
+            await refreshDashboard(rootInteraction, state);
+        } catch (error) {
+            logger.warn('Embed builder image picker interaction failed:', error.message);
+        }
+    });
+}
+
+async function handleAddField(selectInteraction, rootInteraction, state) {
+    if (state.fields.length >= MAX_FIELDS) {
+        await selectInteraction.deferUpdate();
+        await replyUserError(selectInteraction, {
+            type: ErrorTypes.VALIDATION,
+            message: `Maximum of ${MAX_FIELDS} fields reached.`,
+        });
+        return;
+    }
+
+    const modal = new ModalBuilder()
+        .setCustomId('eb_add_field')
+        .setTitle('Add Field')
+        .addComponents(
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('field_name')
+                    .setLabel('Field Name (max 256 characters)')
+                    .setStyle(TextInputStyle.Short)
+                    .setMaxLength(256)
+                    .setRequired(true),
+            ),
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('field_value')
+                    .setLabel('Field Value (max 1024 characters)')
+                    .setStyle(TextInputStyle.Paragraph)
+                    .setMaxLength(1024)
+                    .setRequired(true),
+            ),
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('field_inline')
+                    .setLabel('Inline? (yes / no)')
+                    .setStyle(TextInputStyle.Short)
+                    .setValue('no')
+                    .setMaxLength(5)
+                    .setRequired(false),
+            ),
         );
 
-      const modal = new ModalBuilder()
-        .setCustomId(modalId)
-        .setTitle(isThumb ? 'Set Thumbnail' : 'Set Large Image')
-        .addTextDisplayComponents(infoText)
-        .addLabelComponents(urlLabel, fileLabel);
+    const shown = await InteractionHelper.safeShowModal(selectInteraction, modal);
+    if (!shown) return;
 
-      const shown = await InteractionHelper.safeShowModal(imgInter, modal);
-      if (!shown) return;
-
-      const submitted = await imgInter
+    const submitted = await selectInteraction
         .awaitModalSubmit({
-          filter: i => i.customId === modalId && i.user.id === imgInter.user.id,
-          time: 120_000,
+            filter: i => i.customId === 'eb_add_field' && i.user.id === selectInteraction.user.id,
+            time: 120_000,
         })
         .catch(() => null);
-      if (!submitted) return;
+    if (!submitted) return;
 
-      const uploadedFile = submitted.fields.getUploadedFiles('image_file')?.first();
-      const urlInput = submitted.fields.getTextInputValue('image_url').trim();
+    const name = submitted.fields.getTextInputValue('field_name').trim();
+    const value = submitted.fields.getTextInputValue('field_value').trim();
+    const inlineRaw = submitted.fields.getTextInputValue('field_inline').trim().toLowerCase();
+    const inline = ['yes', 'y', 'true', '1'].includes(inlineRaw);
 
-      if (uploadedFile) {
-        const isImage =
-          uploadedFile.contentType?.startsWith('image/') ||
-          /\.(png|jpe?g|gif|webp)$/i.test(uploadedFile.name || '');
+    state.fields.push({ name, value, inline });
+    await submitted.deferUpdate().catch(() => {});
+    await refreshDashboard(rootInteraction, state);
+}
 
-        if (!isImage) {
-          await replyUserError(submitted, {
-            type: ErrorTypes.USER_INPUT,
-            message: 'File yang diupload harus berupa gambar (PNG, JPG, GIF, atau WEBP).',
-          });
-          return;
-        }
+async function handleEditField(selectInteraction, rootInteraction, state) {
+    await selectInteraction.deferUpdate();
 
-        if (isThumb) state.thumbnail = uploadedFile.url;
-        else state.image = uploadedFile.url;
-      } else if (urlInput) {
-        if (!isValidUrl(urlInput)) {
-          await replyUserError(submitted, {
-            type: ErrorTypes.USER_INPUT,
-            message: 'Image URL must be a valid `https://` link to a publicly accessible image.',
-          });
-          return;
-        }
+    const pickSelect = new StringSelectMenuBuilder()
+        .setCustomId('eb_edit_field_pick')
+        .setPlaceholder('Select a field to edit...')
+        .addOptions(
+            state.fields.slice(0, 25).map((f, i) =>
+                new StringSelectMenuOptionBuilder()
+                    .setLabel(`${i + 1}. ${f.name.substring(0, 50)}`)
+                    .setDescription(`${f.value.substring(0, 90)}${f.value.length > 90 ? '…' : ''}`)
+                    .setValue(String(i))
+                    .setEmoji('📝'),
+            ),
+        );
 
-        if (isThumb) state.thumbnail = urlInput;
-        else state.image = urlInput;
-      } else {
-        if (isThumb) state.thumbnail = null;
-        else state.image = null;
-      }
+    await selectInteraction.followUp({
+        embeds: [
+            new EmbedBuilder()
+                .setTitle('Edit Field')
+                .setDescription('Select the field you want to edit.')
+                .setColor(getColor('info')),
+        ],
+        components: [new ActionRowBuilder().addComponents(pickSelect)],
+        flags: MessageFlags.Ephemeral,
+    });
 
-      await submitted.deferUpdate().catch(() => {});
-      await refreshDashboard(rootInteraction, state);
-    } catch (error) {
-      logger.warn('Embed builder image picker interaction failed:', error.message);
-    }
-  });
+    const editCollector = rootInteraction.channel.createMessageComponentCollector({
+        componentType: ComponentType.StringSelect,
+        filter: i => i.user.id === selectInteraction.user.id && i.customId === 'eb_edit_field_pick',
+        time: 60_000,
+        max: 1,
+    });
+
+    editCollector.on('collect', async editInter => {
+        const idx = parseInt(editInter.values[0], 10);
+        const field = state.fields[idx];
+        if (!field) return;
+
+        const modal = new ModalBuilder()
+            .setCustomId('eb_edit_field_modal')
+            .setTitle(`Edit Field #${idx + 1}`)
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('field_name')
+                        .setLabel('Field Name')
+                        .setStyle(TextInputStyle.Short)
+                        .setValue(field.name)
+                        .setMaxLength(256)
+                        .setRequired(true),
+                ),
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('field_value')
+                        .setLabel('Field Value')
+                        .setStyle(TextInputStyle.Paragraph)
+                        .setValue(field.value)
+                        .setMaxLength(1024)
+                        .setRequired(true),
+                ),
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('field_inline')
+                        .setLabel('Inline? (yes / no)')
+                        .setStyle(TextInputStyle.Short)
+                        .setValue(field.inline ? 'yes' : 'no')
+                        .setMaxLength(5)
+                        .setRequired(false),
+                ),
+            );
+
+        const shown = await InteractionHelper.safeShowModal(editInter, modal);
+        if (!shown) return;
+
+        const submitted = await editInter
+            .awaitModalSubmit({
+                filter: i => i.customId === 'eb_edit_field_modal' && i.user.id === editInter.user.id,
+                time: 120_000,
+            })
+            .catch(() => null);
+        if (!submitted) return;
+
+        const name = submitted.fields.getTextInputValue('field_name').trim();
+        const value = submitted.fields.getTextInputValue('field_value').trim();
+        const inlineRaw = submitted.fields.getTextInputValue('field_inline').trim().toLowerCase();
+        const inline = ['yes', 'y', 'true', '1'].includes(inlineRaw);
+
+        state.fields[idx] = { name, value, inline };
+        await submitted.deferUpdate().catch(() => {});
+        await refreshDashboard(rootInteraction, state);
+    });
 }
 
 async function handleRemoveField(selectInteraction, rootInteraction, state) {
@@ -745,7 +913,7 @@ async function handleReorderFields(selectInteraction, rootInteraction, state) {
 
             if (targetIdx < 0 || targetIdx >= state.fields.length) return;
 
-            const temp             = state.fields[sourceIdx];
+            const temp              = state.fields[sourceIdx];
             state.fields[sourceIdx] = state.fields[targetIdx];
             state.fields[targetIdx] = temp;
 
@@ -760,12 +928,13 @@ async function handlePostEmbed(selectInteraction, rootInteraction, state, guild)
         !state.description &&
         state.fields.length === 0 &&
         !state.author?.name &&
-        !state.image && !state.thumbnail
+        !state.image &&
+        !state.thumbnail
     ) {
         await selectInteraction.deferUpdate();
         await replyUserError(selectInteraction, {
             type: ErrorTypes.VALIDATION,
-            message: 'Add at least a title, description, or field before posting.',
+            message: 'Add at least a title, description, field, or image before posting.',
         });
         return;
     }
@@ -915,6 +1084,12 @@ export default {
                             break;
                         case 'eb_main_set_images':
                             await handleSetImages(ci, interaction, state);
+                            break;
+                        case 'eb_main_set_author':
+                            await handleSetAuthor(ci, interaction, state);
+                            break;
+                        case 'eb_main_set_footer':
+                            await handleSetFooter(ci, interaction, state);
                             break;
                         case 'eb_main_post_embed':
                             await handlePostEmbed(ci, interaction, state, guild);
