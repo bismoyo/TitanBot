@@ -183,7 +183,7 @@ export function setupPlayerHandler(client) {
                 guildData.idleTimeout = setTimeout(() => {
                     try {
                         const currentPlayer = client.riffy.players.get(player.guildId);
-                        if (currentPlayer && !currentPlayer.playing && !currentPlayer.paused && !currentPlayer.current) {
+                        if (currentPlayer && !currentPlayer.playing && !currentPlayer.paused && currentPlayer.queue.length === 0) {
                             currentPlayer.destroy();
                         }
                     } catch {
@@ -252,3 +252,4 @@ export async function shutdownMusic(client) {
         }
     }
 }
+
