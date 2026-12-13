@@ -3,7 +3,6 @@ server:
   address: 0.0.0.0
 
 lavalink:
-  plugins:
 plugins:
   - dependency: "dev.lavalink.youtube:youtube-plugin:7e11ffa8e378047f92cf6f61306be769d3bddb80"
     snapshot: true
