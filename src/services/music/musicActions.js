@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { successEmbed } from '../../utils/embeds.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
@@ -13,6 +12,7 @@ import {
     getQueuePageSize,
 } from './musicEmbeds.js';
 import { refreshPlayerMessage } from './playerHandler.js';
+import { logger } from '../../utils/logger.js';
 
 const YOUTUBE_URL_PATTERN = /(?:youtube\.com|youtu\.be)/i;
 const PLAYER_CONNECT_TIMEOUT_MS = 12_000;
@@ -54,26 +54,11 @@ function assertBotVoicePermissions(channel) {
 }
 
 async function waitForPlayerConnection(player) {
-    if (player.connected) {
-        return;
-    }
-
-    try {
-        await player.connection.resolve();
-    } catch {
-        // Fall through to event-based wait below.
-    }
-
-    if (player.connected) {
-        return;
-    }
-
-    try {
-        await once(player, 'connectionRestored', {
-            signal: AbortSignal.timeout(PLAYER_CONNECT_TIMEOUT_MS),
-        });
-    } catch {
-        // Timed out waiting for Lavalink to confirm the voice session.
+    // Riffy tidak punya connection.resolve() / event 'connectionRestored',
+    // jadi cukup polling flag player.connected sampai voice server update masuk.
+    const deadline = Date.now() + PLAYER_CONNECT_TIMEOUT_MS;
+    while (!player.connected && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
     }
 
     if (!player.connected) {
@@ -195,6 +180,49 @@ export async function joinVoiceChannel(client, interaction) {
     );
 }
 
+const SEARCH_SOURCES = [...new Set([
+    process.env.LAVALINK_SEARCH_PLATFORM || 'ytmsearch',
+    'ytmsearch',
+    'ytsearch',
+    'scsearch',
+])];
+const OK_LOAD_TYPES = ['search', 'track', 'playlist', 'SEARCH_RESULT', 'TRACK_LOADED', 'PLAYLIST_LOADED'];
+
+// Coba beberapa sumber pencarian (YouTube Music -> YouTube -> SoundCloud)
+// supaya musik tetap jalan walau YouTube diblokir di node Lavalink.
+async function resolveWithFallback(client, query, requester) {
+    const isUrl = /^https?:\/\//i.test(query);
+    const sources = isUrl ? [undefined] : SEARCH_SOURCES;
+    let last = null;
+    let lastError = null;
+
+    for (const source of sources) {
+        try {
+            const result = await client.riffy.resolve({
+                query,
+                requester,
+                ...(source ? { source } : {}),
+            });
+            last = result;
+            if (result && OK_LOAD_TYPES.includes(result.loadType) && result.tracks?.length) {
+                return result;
+            }
+        } catch (error) {
+            lastError = error;
+            logger.warn(`Lavalink resolve failed (${source || 'url'}): ${error?.message || error}`);
+        }
+    }
+
+    if (!last && lastError) {
+        throw new TitanBotError(
+            'Resolve failed',
+            ErrorTypes.CONFIGURATION,
+            'Pencarian lagu gagal karena node Lavalink bermasalah. Coba lagi sebentar lagi.',
+        );
+    }
+    return last;
+}
+
 export async function playQuery(client, interaction, query) {
     if (YOUTUBE_URL_PATTERN.test(query)) {
         throw new TitanBotError(
@@ -206,12 +234,8 @@ export async function playQuery(client, interaction, query) {
 
     const { player, guildData } = await ensurePlayer(client, interaction);
 
-    const result = await client.riffy.resolve({
-        query,
-        requester: interaction.user,
-    });
-
-    const { loadType, tracks, playlistInfo } = result;
+    const result = await resolveWithFallback(client, query, interaction.user);
+    const { loadType, tracks, playlistInfo } = result || {};
 
     if (loadType === 'playlist' || loadType === 'PLAYLIST_LOADED') {
         let added = 0;
@@ -610,3 +634,4 @@ export async function replyMusicSuccess(interaction, embed) {
     }
     await InteractionHelper.safeReply(interaction, options);
 }
+
