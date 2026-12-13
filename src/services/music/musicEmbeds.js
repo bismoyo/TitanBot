@@ -1,6 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { createEmbed } from '../../utils/embeds.js';
-import { getPaginationRow } from '../../utils/components.js';
 
 const QUEUE_PAGE_SIZE = 10;
 
@@ -165,9 +164,16 @@ export function buildPlayerButtonRows(player, guildData) {
 }
 
 export function buildQueuePaginationRow(page, totalPages) {
-    return getPaginationRow('music_queue', page + 1, totalPages);
+    // ID tombol dibuat langsung dari MUSIC_BUTTON_IDS supaya cocok dengan handler.
+    return new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(MUSIC_BUTTON_IDS.QUEUE_FIRST).setLabel('⏮').setStyle(ButtonStyle.Secondary).setDisabled(page <= 0),
+        new ButtonBuilder().setCustomId(MUSIC_BUTTON_IDS.QUEUE_PREV).setLabel('◀').setStyle(ButtonStyle.Primary).setDisabled(page <= 0),
+        new ButtonBuilder().setCustomId(MUSIC_BUTTON_IDS.QUEUE_NEXT).setLabel('▶').setStyle(ButtonStyle.Primary).setDisabled(page >= totalPages - 1),
+        new ButtonBuilder().setCustomId(MUSIC_BUTTON_IDS.QUEUE_LAST).setLabel('⏭').setStyle(ButtonStyle.Secondary).setDisabled(page >= totalPages - 1),
+    );
 }
 
 export function getQueuePageSize() {
     return QUEUE_PAGE_SIZE;
 }
+
