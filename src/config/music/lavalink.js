@@ -36,19 +36,22 @@ function parseNodesPayload(parsed) {
 }
 
 function loadNodesFromFile() {
-    const nodesFile = process.env.LAVALINK_NODES_FILE?.trim()
-        || path.join(projectRoot, 'lavalink', 'nodes.json');
+    const candidates = [
+        process.env.LAVALINK_NODES_FILE?.trim(),
+        path.join(projectRoot, 'lavalink', 'nodes.json'),
+        path.join(process.cwd(), 'lavalink', 'nodes.json'),
+    ].filter(Boolean);
 
-    if (!existsSync(nodesFile)) {
-        return null;
+    for (const file of candidates) {
+        if (!existsSync(file)) continue;
+        try {
+            const nodes = parseNodesPayload(JSON.parse(readFileSync(file, 'utf8')));
+            if (nodes?.length) return nodes;
+        } catch {
+            // coba kandidat berikutnya
+        }
     }
-
-    try {
-        const parsed = JSON.parse(readFileSync(nodesFile, 'utf8'));
-        return parseNodesPayload(parsed);
-    } catch {
-        return null;
-    }
+    return null;
 }
 
 export function getLavalinkNodes() {
