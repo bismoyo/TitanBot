@@ -26,4 +26,6 @@ plugins:
     clients:
       - MUSIC
       - WEB
-      - WEBEMBEDDED
+      - TV
+      - TVHTML5EMBEDDED
+      - MWEB
