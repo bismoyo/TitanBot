@@ -1,8 +1,6 @@
 // serverstatsService.js
 
 import { logger } from '../utils/logger.js';
-import { logEvent, EVENT_TYPES } from './loggingService.js';
-import { formatLogLine } from '../utils/logging/logEmbeds.js';
 import { getServerCountersKey } from '../utils/database/keys.js';
 import botConfig from '../config/bot.js';
 
@@ -146,7 +144,7 @@ export async function updateCounter(client, guild, counter) {
       logger.warn('Skipping invalid counter in updateCounter:', counter);
       return false;
     }
-    
+
     const { type, channelId } = counter;
     let channel = guild.channels.cache.get(channelId);
     if (!channel) {
@@ -171,38 +169,18 @@ export async function updateCounter(client, guild, counter) {
     if (process.env.NODE_ENV !== 'production') {
       logger.debug(`Base name: "${baseName}", Current name: "${channel.name}"`);
     }
-    
+
     const newName = formatCounterChannelName(type, count);
     if (process.env.NODE_ENV !== 'production') {
       logger.debug(`New name would be: "${newName}"`);
     }
-    
+
     if (channel.name !== newName) {
       try {
         await channel.setName(newName);
         if (process.env.NODE_ENV !== 'production') {
           logger.debug(`Updated channel name to: "${newName}"`);
         }
-
-        try {
-          await logEvent({
-            client,
-            guildId: guild.id,
-            eventType: EVENT_TYPES.COUNTER_UPDATE,
-            data: {
-              title: 'Counter Updated',
-              lines: [
-                formatLogLine('Type', getCounterTypeLabel(type)),
-                formatLogLine('Count', count.toString()),
-                formatLogLine('Channel', channel.toString()),
-              ],
-              channelId: channel.id,
-            },
-          });
-        } catch (error) {
-          logger.debug('Error logging counter update:', error);
-        }
-
       } catch (error) {
         logger.error(`Failed to update channel name for ${channel.id}:`, error);
         return false;
@@ -225,11 +203,11 @@ export async function getServerCounters(client, guildId) {
       logger.warn('Database not available for getServerCounters');
       return [];
     }
-    
+
     const data = await client.db.get(getServerCountersKey(guildId));
-    
+
     let counters = [];
-    
+
     if (data && typeof data === 'object' && data.ok && Array.isArray(data.value)) {
       counters = data.value;
     } else if (Array.isArray(data)) {
@@ -263,7 +241,7 @@ export async function saveServerCounters(client, guildId, counters) {
       logger.warn('Database not available for saveServerCounters');
       return false;
     }
-    
+
     const sanitizedCounters = sanitizeCounters(counters, guildId);
 
     if (process.env.NODE_ENV !== 'production') {
