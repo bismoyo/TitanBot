@@ -5,7 +5,6 @@ import { getWelcomeConfig } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { resolveUsedInvite } from '../services/inviteTrackerService.js';
-import { getServerCounters, updateCounter } from '../services/serverstatsService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 
@@ -26,7 +25,7 @@ export default {
         const me = guild.members.me;
         const permissions = channel?.isTextBased?.() && me ? channel.permissionsFor(me) : null;
         // Skip only the welcome message if permissions are missing; the rest of the
-        // join pipeline (auto-role, verification, logging, counters) must still run.
+        // join pipeline (auto-role, verification, logging) must still run.
         if (permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
           const formatData = { user, guild, member };
           const welcomeMessage = formatWelcomeMessage(
@@ -155,17 +154,6 @@ export default {
         });
       } catch (error) {
         logger.debug('Error logging member join:', error);
-      }
-
-      try {
-        const counters = await getServerCounters(member.client, guild.id);
-        for (const counter of counters) {
-          if (counter && counter.type && counter.channelId && counter.enabled !== false) {
-            await updateCounter(member.client, guild, counter);
-          }
-        }
-      } catch (error) {
-        logger.debug('Error updating counters on member join:', error);
       }
 
       try {
