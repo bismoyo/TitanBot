@@ -4,7 +4,7 @@ import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getWelcomeConfig } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
-import { resolveUsedInvite } from '../services/inviteTrackerService.js';
+import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inviteTrackerService.js';
 import { getServerCounters, updateCounter } from '../services/serverstatsService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
@@ -12,223 +12,256 @@ import { logger } from '../utils/logger.js';
 export default {
   name: Events.GuildMemberAdd,
   once: false,
-  
+
   async execute(member) {
     try {
-        const { guild, user } = member;
-        
-        const config = await getGuildConfig(member.client, guild.id);
-        
-        const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
-        
-        const welcomeChannelId = welcomeConfig?.channelId;
+      const { guild, user } = member;
 
-        if (welcomeConfig?.enabled && welcomeChannelId) {
-            const channel = guild.channels.cache.get(welcomeChannelId);
-            const me = guild.members.me;
-            const permissions = channel?.isTextBased?.() && me ? channel.permissionsFor(me) : null;
-            // Skip only the welcome message if permissions are missing; the rest of the
-            // join pipeline (auto-role, verification, logging, counters) must still run.
-            if (permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
-                const formatData = { user, guild, member };
-                const welcomeMessage = formatWelcomeMessage(
-                    welcomeConfig.welcomeMessage || welcomeConfig.welcomeEmbed?.description || botConfig.welcome?.defaultWelcomeMessage || 'Welcome {user} to {server}!',
-                    formatData
-                );
+      const config = await getGuildConfig(member.client, guild.id);
+      const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
+      const welcomeChannelId = welcomeConfig?.channelId;
 
-                const messageContent = welcomeConfig.welcomePing ? user.toString() : null;
+      if (welcomeConfig?.enabled && welcomeChannelId) {
+        const channel = guild.channels.cache.get(welcomeChannelId);
+        const me = guild.members.me;
+        const permissions = channel?.isTextBased?.() && me ? channel.permissionsFor(me) : null;
 
-                const embedTitle = formatWelcomeMessage(
-                    welcomeConfig.welcomeEmbed?.title || 'Welcome To RF Online : Absolute Zero',
-                    formatData
-                );
-                const rawFooter = typeof welcomeConfig.welcomeEmbed?.footer === 'string'
-                    ? welcomeConfig.welcomeEmbed.footer
-                    : welcomeConfig.welcomeEmbed?.footer?.text;
+        if (permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
+          const formatData = { user, guild, member };
+          const welcomeMessage = formatWelcomeMessage(
+            welcomeConfig.welcomeMessage || welcomeConfig.welcomeEmbed?.description || botConfig.welcome?.defaultWelcomeMessage || 'Welcome {user} to {server}!',
+            formatData,
+          );
 
-                const embedFooter = rawFooter
-                    ? formatWelcomeMessage(rawFooter, formatData)
-                    : `${guild.name} • Automatic Welcome`;
+          const messageContent = welcomeConfig.welcomePing ? user.toString() : null;
 
-                const showTimestamp = welcomeConfig.welcomeEmbed?.timestamp ?? true;
+          const embedTitle = formatWelcomeMessage(
+            welcomeConfig.welcomeEmbed?.title || 'Welcome To RF Online : Absolute Zero',
+            formatData,
+          );
+          const rawFooter = typeof welcomeConfig.welcomeEmbed?.footer === 'string'
+            ? welcomeConfig.welcomeEmbed.footer
+            : welcomeConfig.welcomeEmbed?.footer?.text;
 
-                const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
+          const embedFooter = rawFooter
+            ? formatWelcomeMessage(rawFooter, formatData)
+            : `${guild.name} • Automatic Welcome`;
 
-                if (!canEmbed) {
-                    await channel.send({
-                        content: messageContent || welcomeMessage
-                    });
-                } else {
-                    const embed = new EmbedBuilder()
-                        .setColor(welcomeConfig.welcomeEmbed?.color || getColor('success'))
-                        .setTitle(embedTitle)
-                        .setDescription(welcomeMessage)
-                        .setThumbnail(user.displayAvatarURL())
-                        .setFooter({ text: embedFooter });
+          const showTimestamp = welcomeConfig.welcomeEmbed?.timestamp ?? true;
+          const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
-                    if (showTimestamp) {
-                        embed.setTimestamp();
-                    }
-                    
-                    if (welcomeConfig.welcomeImage) {
-                        embed.setImage(welcomeConfig.welcomeImage);
-                    } else if (welcomeConfig.welcomeEmbed?.image?.url) {
-                        embed.setImage(welcomeConfig.welcomeEmbed.image.url);
-                    }
-                const row = new ActionRowBuilder().addComponents(
-                    new ButtonBuilder()
-                        .setLabel('Website')
-                        .setURL('https://website-kamu.com')
-                        .setStyle(ButtonStyle.Link),
-
-                    new ButtonBuilder()
-                        .setLabel('Facebook')
-                        .setURL('https://facebook.com/kamu')
-                        .setStyle(ButtonStyle.Link),
-
-                    new ButtonBuilder()
-                        .setLabel('Instagram')
-                        .setURL('https://instagram.com/kamu')
-                        .setStyle(ButtonStyle.Link)
-                    );    
-                  
-                    await channel.send({ 
-                        content: messageContent,
-                        embeds: [embed], 
-                        components: [row]
-                    });
-                }
-            }
-        }
-        
-        if (welcomeConfig?.roleIds && welcomeConfig.roleIds.length > 0) {
-            const delay = welcomeConfig.autoRoleDelay || 0;
-            const singleRoleId = welcomeConfig.roleIds[0];
-            
-            if (delay > 0) {
-                const timeout = setTimeout(async () => {
-                    const role = guild.roles.cache.get(singleRoleId);
-                    if (role) {
-                        await assignRoleSafely(member, role);
-                    }
-                }, delay * 1000);
-                if (typeof timeout.unref === 'function') {
-                    timeout.unref();
-                }
-            } else {
-                const role = guild.roles.cache.get(singleRoleId);
-                if (role) {
-                    await assignRoleSafely(member, role);
-                }
-            }
-        }
-        
-        if (config?.verification?.enabled || config?.verification?.autoVerify?.enabled) {
-            await handleVerification(member, guild, config.verification, member.client);
-        }
-
-        const inviteInfo = await resolveUsedInvite(member);
-
-        let invitedByText = 'Unknown / Direct join';
-        if (inviteInfo.type === 'invite') {
-            const inviterPart = inviteInfo.inviterId ? `<@${inviteInfo.inviterId}> (\`${inviteInfo.inviterId}\`)` : 'Unknown user';
-            const usesPart = typeof inviteInfo.uses === 'number' ? ` • **Uses:** ${inviteInfo.uses}` : '';
-            invitedByText = `${inviterPart} via code \`${inviteInfo.code}\`${usesPart}`;
-        } else if (inviteInfo.type === 'vanity') {
-            invitedByText = `Vanity URL (\`${inviteInfo.code}\`)`;
-        }
-      
-        try {
-            await logEvent({
-                client: member.client,
-                guildId: guild.id,
-                eventType: EVENT_TYPES.MEMBER_JOIN,
-                data: {
-                    title: 'User joined',
-                    lines: [
-                        `**User:** ${user.toString()} (${user.displayName !== user.username ? `@${user.displayName}` : user.tag})`,
-                        `**ID:** \`${user.id}\``,
-                        `**Created:** <t:${Math.floor(user.createdTimestamp / 1000)}:R>`,
-                        `**Members:** ${guild.memberCount}`,
-                        `**Invited by:** ${invitedByText}`,
-                    ],
-                    quoted: false,
-                    thumbnail: user.displayAvatarURL({ dynamic: true }),
-                    userId: user.id,
-                }
+          if (!canEmbed) {
+            await channel.send({
+              content: messageContent || welcomeMessage,
             });
-        } catch (error) {
-            logger.debug('Error logging member join:', error);
-        }
+          } else {
+            const embed = new EmbedBuilder()
+              .setColor(welcomeConfig.welcomeEmbed?.color || getColor('success'))
+              .setTitle(embedTitle)
+              .setDescription(welcomeMessage)
+              .setThumbnail(user.displayAvatarURL())
+              .setFooter({ text: embedFooter });
 
-        try {
-            const counters = await getServerCounters(member.client, guild.id);
-            for (const counter of counters) {
-                if (counter && counter.type && counter.channelId && counter.enabled !== false) {
-                    await updateCounter(member.client, guild, counter);
-                }
+            if (showTimestamp) {
+              embed.setTimestamp();
             }
-        } catch (error) {
-            logger.debug('Error updating counters on member join:', error);
-        }
 
-        try {
-            const backupKey = `guild:${guild.id}:birthdays:left`;
-            const backup = (await member.client.db.get(backupKey)) || {};
-            if (backup[user.id]) {
-                const { month, day } = backup[user.id];
-                await dbSetBirthday(member.client, guild.id, user.id, month, day);
-                delete backup[user.id];
-                await member.client.db.set(backupKey, backup);
-                logger.debug(`Birthday restored for user ${user.id} in guild ${guild.id}`);
+            if (welcomeConfig.welcomeImage) {
+              embed.setImage(welcomeConfig.welcomeImage);
+            } else if (welcomeConfig.welcomeEmbed?.image?.url) {
+              embed.setImage(welcomeConfig.welcomeEmbed.image.url);
             }
-        } catch (error) {
-            logger.debug('Error restoring birthday on member join:', error);
+
+            const row = new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setLabel('Website')
+                .setURL('https://website-kamu.com')
+                .setStyle(ButtonStyle.Link),
+              new ButtonBuilder()
+                .setLabel('Facebook')
+                .setURL('https://facebook.com/kamu')
+                .setStyle(ButtonStyle.Link),
+              new ButtonBuilder()
+                .setLabel('Instagram')
+                .setURL('https://instagram.com/kamu')
+                .setStyle(ButtonStyle.Link),
+            );
+
+            await channel.send({
+              content: messageContent,
+              embeds: [embed],
+              components: [row],
+            });
+          }
         }
-        
+      }
+
+      if (welcomeConfig?.roleIds && welcomeConfig.roleIds.length > 0) {
+        const delay = welcomeConfig.autoRoleDelay || 0;
+        const singleRoleId = welcomeConfig.roleIds[0];
+
+        if (delay > 0) {
+          const timeout = setTimeout(async () => {
+            const role = guild.roles.cache.get(singleRoleId);
+            if (role) {
+              await assignRoleSafely(member, role);
+            }
+          }, delay * 1000);
+          if (typeof timeout.unref === 'function') {
+            timeout.unref();
+          }
+        } else {
+          const role = guild.roles.cache.get(singleRoleId);
+          if (role) {
+            await assignRoleSafely(member, role);
+          }
+        }
+      }
+
+      if (config?.verification?.enabled || config?.verification?.autoVerify?.enabled) {
+        await handleVerification(member, guild, config.verification, member.client);
+      }
+
+      const inviteInfo = await resolveUsedInvite(member);
+      const activeInvitesCount = inviteInfo.inviterId
+        ? getInviterActiveInvitesCount(guild.id, inviteInfo.inviterId)
+        : null;
+
+      const invitedByFieldValue = inviteInfo.type === 'invite'
+        ? [
+            inviteInfo.inviterId ? `<@${inviteInfo.inviterId}>` : 'Unknown user',
+            typeof activeInvitesCount === 'number' ? `Active Invites: ${activeInvitesCount}` : null,
+          ].filter(Boolean).join('\n')
+        : inviteInfo.type === 'vanity'
+          ? 'Vanity URL'
+          : 'Unknown / Direct join';
+
+      const inviteCodeFieldValue = inviteInfo.code
+        ? `\`${inviteInfo.code}\``
+        : '`None`';
+
+      const createdUnix = Math.floor(user.createdTimestamp / 1000);
+      const joinedUnix = Math.floor((member.joinedTimestamp || Date.now()) / 1000);
+
+      try {
+        const customInviteEmbed = new EmbedBuilder()
+          .setColor(getColor('success'))
+          .setAuthor({ name: 'Member Joined via Invite' })
+          .setDescription(`${user.toString()} joined the server.`)
+          .setThumbnail(user.displayAvatarURL({ dynamic: true }))
+          .addFields(
+            {
+              name: 'Joiner',
+              value: `${user.toString()} (${user.username})\nID: ${user.id}`,
+              inline: false,
+            },
+            {
+              name: 'Invited By',
+              value: invitedByFieldValue,
+              inline: false,
+            },
+            {
+              name: 'Invite Code',
+              value: inviteCodeFieldValue,
+              inline: false,
+            },
+            {
+              name: 'Account Created',
+              value: `<t:${createdUnix}:R> (<t:${createdUnix}:D>)`,
+              inline: false,
+            },
+            {
+              name: 'Joined Server',
+              value: `<t:${joinedUnix}:R> (<t:${joinedUnix}:D>)`,
+              inline: false,
+            },
+            {
+              name: 'Member Count',
+              value: `${guild.memberCount}`,
+              inline: false,
+            },
+          )
+          .setFooter({ text: `${guild.name} • Invite Log` })
+          .setTimestamp();
+
+        await logEvent({
+          client: member.client,
+          guildId: guild.id,
+          eventType: EVENT_TYPES.MEMBER_JOIN,
+          data: {
+            embed: customInviteEmbed,
+            userId: user.id,
+          },
+        });
+      } catch (error) {
+        logger.debug('Error logging member join:', error);
+      }
+
+      try {
+        const counters = await getServerCounters(member.client, guild.id);
+        for (const counter of counters) {
+          if (counter && counter.type && counter.channelId && counter.enabled !== false) {
+            await updateCounter(member.client, guild, counter);
+          }
+        }
+      } catch (error) {
+        logger.debug('Error updating counters on member join:', error);
+      }
+
+      try {
+        const backupKey = `guild:${guild.id}:birthdays:left`;
+        const backup = (await member.client.db.get(backupKey)) || {};
+        if (backup[user.id]) {
+          const { month, day } = backup[user.id];
+          await dbSetBirthday(member.client, guild.id, user.id, month, day);
+          delete backup[user.id];
+          await member.client.db.set(backupKey, backup);
+          logger.debug(`Birthday restored for user ${user.id} in guild ${guild.id}`);
+        }
+      } catch (error) {
+        logger.debug('Error restoring birthday on member join:', error);
+      }
     } catch (error) {
-        logger.error('Error in guildMemberAdd event:', error);
+      logger.error('Error in guildMemberAdd event:', error);
     }
-  }
+  },
 };
 
 async function handleVerification(member, guild, verificationConfig, client) {
-    const { autoVerifyOnJoin } = await import('../services/verificationService.js');
-    
-    try {
-        const result = await autoVerifyOnJoin(client, guild, member, verificationConfig);
-        
-        if (result.autoVerified) {
-            logger.info('User auto-verified on join', {
-                guildId: guild.id,
-                userId: member.id,
-                userTag: member.user.tag,
-                roleName: result.roleName,
-                criteria: result.criteria
-            });
-        } else {
-            logger.debug('User not auto-verified on join', {
-                guildId: guild.id,
-                userId: member.id,
-                reason: result.reason
-            });
-        }
+  const { autoVerifyOnJoin } = await import('../services/verificationService.js');
 
-    } catch (error) {
-        logger.error('Error in auto-verification for member', {
-            guildId: guild.id,
-            userId: member.id,
-            userTag: member.user.tag,
-            error: error.message
-        });
+  try {
+    const result = await autoVerifyOnJoin(client, guild, member, verificationConfig);
+
+    if (result.autoVerified) {
+      logger.info('User auto-verified on join', {
+        guildId: guild.id,
+        userId: member.id,
+        userTag: member.user.tag,
+        roleName: result.roleName,
+        criteria: result.criteria,
+      });
+    } else {
+      logger.debug('User not auto-verified on join', {
+        guildId: guild.id,
+        userId: member.id,
+        reason: result.reason,
+      });
     }
+  } catch (error) {
+    logger.error('Error in auto-verification for member', {
+      guildId: guild.id,
+      userId: member.id,
+      userTag: member.user.tag,
+      error: error.message,
+    });
+  }
 }
 
 async function assignRoleSafely(member, role) {
-    try {
-        await member.roles.add(role);
-    } catch (error) {
-        logger.warn(`Failed to assign role ${role.id} to member ${member.id}:`, error);
-    }
+  try {
+    await member.roles.add(role);
+  } catch (error) {
+    logger.warn(`Failed to assign role ${role.id} to member ${member.id}:`, error);
+  }
 }
-
