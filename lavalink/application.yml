@@ -21,7 +21,10 @@ plugins:
     allowSearch: true
     allowDirectVideoIds: true
     allowDirectPlaylistIds: true
+    oauth:
+      enabled: true
     clients:
       - MUSIC
+      - TV
       - ANDROID_VR
       - WEBEMBEDDED
