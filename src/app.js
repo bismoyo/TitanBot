@@ -1,5 +1,5 @@
-﻿import 'dotenv/config';
-import { Client, Collection, GatewayIntentBits } from 'discord.js';
+﻿import 'dotenv/config';import 'dotenv/config';
+import { Client, Collection, Events, GatewayIntentBits } from 'discord.js';
 import { REST } from '@discordjs/rest';
 import express from 'express';
 import cron from 'node-cron';
@@ -13,7 +13,7 @@ import { checkBirthdays } from './services/birthdayService.js';
 import { checkGiveaways } from './services/giveawayService.js';
 import { loadCommands, registerCommands as registerSlashCommands } from './handlers/loaders/commandLoader.js';
 import { runSafeTask, handleTaskError, ErrorCodes } from './utils/errorHandler.js';
-import { initializeMusic } from './services/music/riffySetup.js';
+import { initializeMusic, initRiffyAfterReady } from './services/music/riffySetup.js';
 import { shutdownMusic } from './services/music/playerHandler.js';
 import pkg from '../package.json' with { type: 'json' };
 import { EXPECTED_SCHEMA_VERSION, EXPECTED_SCHEMA_LABEL } from './config/database/schemaVersion.js';
@@ -85,6 +85,9 @@ class TitanBot extends Client {
       startupLog('Handlers loaded');
 
       initializeMusic(this);
+
+      // Riffy harus di-init setelah bot siap (butuh client.user.id), kalau tidak node Lavalink tidak pernah connect.
+      this.once(Events.ClientReady, () => initRiffyAfterReady(this));
       
       startupLog('Logging into Discord...');
       await this.login(this.config.bot.token);
