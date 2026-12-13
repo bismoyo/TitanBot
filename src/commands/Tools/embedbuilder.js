@@ -16,6 +16,8 @@ import {
     EmbedBuilder,
     LabelBuilder,
     RadioGroupBuilder,
+    FileUploadBuilder,
+    TextDisplayBuilder,
 } from 'discord.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { successEmbed } from '../../utils/embeds.js';
@@ -479,49 +481,29 @@ async function handleSetImages(selectInteraction, rootInteraction, state) {
 
   const sessionId = Date.now().toString(36);
   const pickId = `eb_image_pick_${sessionId}`;
-  const modalId = `eb_image_url_${sessionId}`;
+  const modalId = `eb_image_modal_${sessionId}`;
 
   const imageSelect = new StringSelectMenuBuilder()
     .setCustomId(pickId)
-    .setPlaceholder('Pilih cara pasang atau hapus gambar...')
+    .setPlaceholder('Pilih gambar yang ingin diatur...')
     .addOptions(
       new StringSelectMenuOptionBuilder()
-        .setLabel('Upload Thumbnail (dari PC/HP)')
-        .setDescription('Tarik atau kirim file gambar langsung ke chat')
-        .setValue('upload_thumbnail')
-        .setEmoji('📁'),
-      new StringSelectMenuOptionBuilder()
-        .setLabel('Upload Large Image (dari PC/HP)')
-        .setDescription('Tarik atau kirim file banner langsung ke chat')
-        .setValue('upload_image')
-        .setEmoji('📂'),
-      new StringSelectMenuOptionBuilder()
-        .setLabel('Set Thumbnail (via URL)')
-        .setDescription('Pasang thumbnail memakai link https://')
+        .setLabel('Set Thumbnail')
+        .setDescription('Gambar kecil di pojok kanan atas embed')
         .setValue('set_thumbnail')
         .setEmoji('🖼️'),
       new StringSelectMenuOptionBuilder()
-        .setLabel('Set Large Image (via URL)')
-        .setDescription('Pasang banner besar memakai link https://')
+        .setLabel('Set Large Image')
+        .setDescription('Banner besar di bagian bawah embed')
         .setValue('set_image')
         .setEmoji('📸'),
-      new StringSelectMenuOptionBuilder()
-        .setLabel('Clear Thumbnail')
-        .setDescription('Hapus thumbnail saat ini')
-        .setValue('clear_thumbnail')
-        .setEmoji('🗑️'),
-      new StringSelectMenuOptionBuilder()
-        .setLabel('Clear Large Image')
-        .setDescription('Hapus large image saat ini')
-        .setValue('clear_image')
-        .setEmoji('🗑️'),
     );
 
   await selectInteraction.followUp({
     embeds: [
       new EmbedBuilder()
         .setTitle('Set Images')
-        .setDescription('Pilih untuk **upload langsung dari komputer/HP** atau masukkan lewat URL.')
+        .setDescription('Pilih **Thumbnail** atau **Large Image** untuk membuka form URL / Upload File.')
         .addFields(
           { name: 'Thumbnail', value: state.thumbnail ? '✅ Set' : '`Not set`', inline: true },
           { name: 'Large Image', value: state.image ? '✅ Set' : '`Not set`', inline: true },
@@ -541,107 +523,83 @@ async function handleSetImages(selectInteraction, rootInteraction, state) {
 
   imgMenuCollector.on('collect', async imgInter => {
     try {
-      const pick = imgInter.values[0];
-      if (pick === 'clear_thumbnail') {
-        state.thumbnail = null;
-        await imgInter.deferUpdate();
-        await refreshDashboard(rootInteraction, state);
-        return;
-      }
-      if (pick === 'clear_image') {
-        state.image = null;
-        await imgInter.deferUpdate();
-        await refreshDashboard(rootInteraction, state);
-        return;
-      }
+      const isThumb = imgInter.values[0] === 'set_thumbnail';
+      const currentUrl = isThumb ? (state.thumbnail || '') : (state.image || '');
 
-      // Mode Upload File langsung dari komputer/HP
-      if (pick === 'upload_thumbnail' || pick === 'upload_image') {
-        const isThumb = pick === 'upload_thumbnail';
-        await imgInter.reply({
-          content: `📤 Silakan **tarik (drag & drop) atau kirim file gambar** untuk **${isThumb ? 'Thumbnail' : 'Large Image'}** ke channel ini dalam 60 detik.`,
-          flags: MessageFlags.Ephemeral,
-        });
+      const infoText = new TextDisplayBuilder().setContent(
+        'Provide a direct image URL **or** upload a file below. If both are given, the uploaded file takes priority. Leave the URL blank and skip the upload to remove the image.',
+      );
 
-        const collected = await rootInteraction.channel
-          .awaitMessages({
-            filter: m => m.author.id === imgInter.user.id && m.attachments.size > 0,
-            max: 1,
-            time: 60_000,
-          })
-          .catch(() => null);
-
-        const msg = collected?.first();
-        if (!msg) {
-          await imgInter.followUp({
-            content: '⏱️ Waktu upload habis (60 detik). Klik **Set Images** lagi jika ingin mencoba ulang.',
-            flags: MessageFlags.Ephemeral,
-          }).catch(() => {});
-          return;
-        }
-
-        const attachment = msg.attachments.find(a =>
-          a.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(a.name || ''),
+      const urlLabel = new LabelBuilder()
+        .setLabel('Image URL (optional)')
+        .setTextInputComponent(
+          new TextInputBuilder()
+            .setCustomId('image_url')
+            .setStyle(TextInputStyle.Short)
+            .setValue(currentUrl)
+            .setRequired(false)
+            .setPlaceholder('https://example.com/image.png'),
         );
 
-        if (!attachment) {
-          await imgInter.followUp({
-            content: '❌ File yang dikirim bukan gambar (gunakan PNG, JPG, GIF, atau WEBP).',
-            flags: MessageFlags.Ephemeral,
-          }).catch(() => {});
-          return;
-        }
+      const fileLabel = new LabelBuilder()
+        .setLabel('Or upload an image file (optional)')
+        .setFileUploadComponent(
+          new FileUploadBuilder()
+            .setCustomId('image_file')
+            .setMaxValues(1)
+            .setRequired(false),
+        );
 
-        if (isThumb) state.thumbnail = attachment.url;
-        else state.image = attachment.url;
-
-        await refreshDashboard(rootInteraction, state);
-        await imgInter.followUp({
-          content: `✅ **${isThumb ? 'Thumbnail' : 'Large Image'}** berhasil dipasang! *(Jangan hapus pesan gambar yang baru dikirim agar gambar di embed tidak hilang.)*`,
-          flags: MessageFlags.Ephemeral,
-        }).catch(() => {});
-        return;
-      }
-
-      // Mode URL
-      const isThumb = pick === 'set_thumbnail';
-      const urlModal = new ModalBuilder()
+      const modal = new ModalBuilder()
         .setCustomId(modalId)
         .setTitle(isThumb ? 'Set Thumbnail' : 'Set Large Image')
-        .addComponents(
-          new ActionRowBuilder().addComponents(
-            new TextInputBuilder()
-              .setCustomId('image_url')
-              .setLabel('Image URL')
-              .setStyle(TextInputStyle.Short)
-              .setValue(isThumb ? (state.thumbnail || '') : (state.image || ''))
-              .setRequired(true)
-              .setPlaceholder('https://example.com/image.png'),
-          ),
-        );
+        .addTextDisplayComponents(infoText)
+        .addLabelComponents(urlLabel, fileLabel);
 
-      const shown = await InteractionHelper.safeShowModal(imgInter, urlModal);
+      const shown = await InteractionHelper.safeShowModal(imgInter, modal);
       if (!shown) return;
 
       const submitted = await imgInter
         .awaitModalSubmit({
           filter: i => i.customId === modalId && i.user.id === imgInter.user.id,
-          time: 60_000,
+          time: 120_000,
         })
         .catch(() => null);
       if (!submitted) return;
 
-      const url = submitted.fields.getTextInputValue('image_url').trim();
-      if (!isValidUrl(url)) {
-        await replyUserError(submitted, {
-          type: ErrorTypes.USER_INPUT,
-          message: 'Image URL must be a valid `https://` link to a publicly accessible image.',
-        });
-        return;
-      }
+      const uploadedFile = submitted.fields.getUploadedFiles('image_file')?.first();
+      const urlInput = submitted.fields.getTextInputValue('image_url').trim();
 
-      if (isThumb) state.thumbnail = url;
-      else state.image = url;
+      if (uploadedFile) {
+        const isImage =
+          uploadedFile.contentType?.startsWith('image/') ||
+          /\.(png|jpe?g|gif|webp)$/i.test(uploadedFile.name || '');
+
+        if (!isImage) {
+          await replyUserError(submitted, {
+            type: ErrorTypes.USER_INPUT,
+            message: 'File yang diupload harus berupa gambar (PNG, JPG, GIF, atau WEBP).',
+          });
+          return;
+        }
+
+        if (isThumb) state.thumbnail = uploadedFile.url;
+        else state.image = uploadedFile.url;
+      } else if (urlInput) {
+        if (!isValidUrl(urlInput)) {
+          await replyUserError(submitted, {
+            type: ErrorTypes.USER_INPUT,
+            message: 'Image URL must be a valid `https://` link to a publicly accessible image.',
+          });
+          return;
+        }
+
+        if (isThumb) state.thumbnail = urlInput;
+        else state.image = urlInput;
+      } else {
+        if (isThumb) state.thumbnail = null;
+        else state.image = null;
+      }
 
       await submitted.deferUpdate().catch(() => {});
       await refreshDashboard(rootInteraction, state);
