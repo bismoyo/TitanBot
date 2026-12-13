@@ -37,10 +37,19 @@ export default {
                 );
 
                 const embedTitle = formatWelcomeMessage(
-                    welcomeConfig.leaveEmbed?.title || 'Goodbye, See you next time!',
-                    formatData
+                  welcomeConfig.leaveEmbed?.title || 'Goodbye, See you next time',
+                  formatData
                 );
-                const embedFooter = 'RF Online : Absolute Zero • Official Link';
+
+                const rawLeaveFooter = typeof welcomeConfig.leaveEmbed?.footer === 'string'
+                  ? welcomeConfig.leaveEmbed.footer
+                  : welcomeConfig.leaveEmbed?.footer?.text;
+
+                const embedFooter = rawLeaveFooter
+                  ? formatWelcomeMessage(rawLeaveFooter, formatData)
+                  : `${guild.name} • Goodbye`;
+
+                const showLeaveTimestamp = welcomeConfig.leaveEmbed?.timestamp ?? true;
 
                 const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
@@ -55,9 +64,11 @@ export default {
                         .setDescription(goodbyeMessage)
                         .setColor(welcomeConfig.leaveEmbed?.color || getColor('error'))
                         .setThumbnail(user.displayAvatarURL())
-                        .addFields()
-                        .setTimestamp()
                         .setFooter({ text: embedFooter });
+
+                  if (showLeaveTimestamp) {
+                      embed.setTimestamp();
+                  }
 
                     if (typeof welcomeConfig.leaveEmbed?.image === 'string') {
                         embed.setImage(welcomeConfig.leaveEmbed.image);
