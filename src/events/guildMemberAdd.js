@@ -140,9 +140,7 @@ export default {
 
       const invitedByValue = inviteInfo.type === 'invite'
         ? [
-            inviteInfo.inviterId
-              ? `${user ? `<@${inviteInfo.inviterId}>` : 'Unknown'} (\`${inviteInfo.inviterId}\`)`
-              : 'Unknown user',
+            inviteInfo.inviterId ? `<@${inviteInfo.inviterId}>` : 'Unknown user',
             typeof activeInvitesCount === 'number' ? `Active Invites: ${activeInvitesCount}` : null,
           ].filter(Boolean).join('\n')
         : inviteInfo.type === 'vanity'
@@ -152,9 +150,7 @@ export default {
       const inviteCodeValue = inviteInfo.code ? `\`${inviteInfo.code}\`` : '`None`';
       const createdUnix = Math.floor(user.createdTimestamp / 1000);
       const joinedUnix = Math.floor((member.joinedTimestamp || Date.now()) / 1000);
-      const displayHandle = user.displayName && user.displayName !== user.username
-        ? `${user.username} / ${user.displayName}`
-        : user.username;
+      const joinerName = user.displayName || user.globalName || user.username;
 
       try {
         const neatInviteEmbed = new EmbedBuilder()
@@ -165,7 +161,7 @@ export default {
           .addFields(
             {
               name: 'Joiner',
-              value: `${user.toString()} (${displayHandle})\nID: \`${user.id}\``,
+              value: `${user.toString()} (${joinerName})`,
               inline: false,
             },
             {
