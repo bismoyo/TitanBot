@@ -21,8 +21,12 @@ plugins:
     allowSearch: true
     allowDirectVideoIds: true
     allowDirectPlaylistIds: true
+    remoteCipher:
+      url: "https://cipher.kikkia.dev/"
+      userAgent: "TitanBot"
     oauth:
       enabled: true
+      refreshToken: "1//05FAvdIwbH0DLCgYIARAAGAUSSQF-L9IrMnrRSJf9MzPgvANZHJYiiYBgEsHfHJYjgzbEtM3e8i34QeRPz9zBQ4aYAUgcUvOEWOrX-jWCRE4GQiB1PwM85pEwD8A"
     clients:
       - MUSIC
       - TV
