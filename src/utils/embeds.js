@@ -91,24 +91,21 @@ const originalSetDescription = EmbedBuilder.prototype.setDescription;
 const originalSetFooter = EmbedBuilder.prototype.setFooter;
 const originalSetTimestamp = EmbedBuilder.prototype.setTimestamp;
 
-EmbedBuilder.prototype.setDescription = function(description = '') {
-  const descString = sanitizeEmbedText(description || '');
-  this[EMBED_BASE_DESCRIPTION_SYMBOL] = descString;
-  return originalSetDescription.call(this, descString);
-};
-
 EmbedBuilder.prototype.setFooter = function(footer) {
-  const footerText = sanitizeEmbedText(normalizeFooterText(footer));
-  if (!footerText || !isImportantFooter(footerText)) {
+  if (!footer) {
+    return originalSetFooter.call(this, null);
+  }
+  const footerText = normalizeFooterText(footer);
+  if (!footerText) {
     return this;
   }
-
   this[EMBED_FOOTER_SYMBOL] = footerText;
-  return originalSetFooter.call(this, { text: footerText });
+  const payload = typeof footer === 'object' ? { ...footer, text: footerText } : { text: footerText };
+  return originalSetFooter.call(this, payload);
 };
 
-EmbedBuilder.prototype.setTimestamp = function() {
-  return this;
+EmbedBuilder.prototype.setTimestamp = function(timestamp) {
+  return originalSetTimestamp.call(this, timestamp);
 };
 
 export function createEmbed({
