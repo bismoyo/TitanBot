@@ -23,9 +23,9 @@ plugins:
     allowDirectPlaylistIds: true
     oauth:
       enabled: true
+     refreshToken: "${YOUTUBE_REFRESH_TOKEN}"
     clients:
       - MUSIC
       - WEB
-      - TV
-      - TVHTML5EMBEDDED
+      - TVHTML5
       - MWEB
