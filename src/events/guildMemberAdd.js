@@ -3,7 +3,7 @@ import { getColor, botConfig } from '../config/bot.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getWelcomeConfig } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
-import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
+import { EVENT_TYPES } from '../services/loggingService.js';
 import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inviteTrackerService.js';
 import { getServerCounters, updateCounter } from '../services/serverstatsService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
@@ -25,7 +25,8 @@ export default {
         const channel = guild.channels.cache.get(welcomeChannelId);
         const me = guild.members.me;
         const permissions = channel?.isTextBased?.() && me ? channel.permissionsFor(me) : null;
-
+        // Skip only the welcome message if permissions are missing; the rest of the
+        // join pipeline (auto-role, verification, logging, counters) must still run.
         if (permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
           const formatData = { user, guild, member };
           const welcomeMessage = formatWelcomeMessage(
@@ -129,139 +130,3 @@ export default {
 
       const invitedByFieldValue = inviteInfo.type === 'invite'
         ? [
-            inviteInfo.inviterId ? `<@${inviteInfo.inviterId}>` : 'Unknown user',
-            typeof activeInvitesCount === 'number' ? `Active Invites: ${activeInvitesCount}` : null,
-          ].filter(Boolean).join('\n')
-        : inviteInfo.type === 'vanity'
-          ? 'Vanity URL'
-          : 'Unknown / Direct join';
-
-      const inviteCodeFieldValue = inviteInfo.code
-        ? `\`${inviteInfo.code}\``
-        : '`None`';
-
-      const createdUnix = Math.floor(user.createdTimestamp / 1000);
-      const joinedUnix = Math.floor((member.joinedTimestamp || Date.now()) / 1000);
-
-      try {
-        const customInviteEmbed = new EmbedBuilder()
-          .setColor(getColor('success'))
-          .setAuthor({ name: 'Member Joined via Invite' })
-          .setDescription(`${user.toString()} joined the server.`)
-          .setThumbnail(user.displayAvatarURL({ dynamic: true }))
-          .addFields(
-            {
-              name: 'Joiner',
-              value: `${user.toString()} (${user.username})\nID: ${user.id}`,
-              inline: false,
-            },
-            {
-              name: 'Invited By',
-              value: invitedByFieldValue,
-              inline: false,
-            },
-            {
-              name: 'Invite Code',
-              value: inviteCodeFieldValue,
-              inline: false,
-            },
-            {
-              name: 'Account Created',
-              value: `<t:${createdUnix}:R> (<t:${createdUnix}:D>)`,
-              inline: false,
-            },
-            {
-              name: 'Joined Server',
-              value: `<t:${joinedUnix}:R> (<t:${joinedUnix}:D>)`,
-              inline: false,
-            },
-            {
-              name: 'Member Count',
-              value: `${guild.memberCount}`,
-              inline: false,
-            },
-          )
-          .setFooter({ text: `${guild.name} • Invite Log` })
-          .setTimestamp();
-
-        await logEvent({
-          client: member.client,
-          guildId: guild.id,
-          eventType: EVENT_TYPES.MEMBER_JOIN,
-          data: {
-            embed: customInviteEmbed,
-            userId: user.id,
-          },
-        });
-      } catch (error) {
-        logger.debug('Error logging member join:', error);
-      }
-
-      try {
-        const counters = await getServerCounters(member.client, guild.id);
-        for (const counter of counters) {
-          if (counter && counter.type && counter.channelId && counter.enabled !== false) {
-            await updateCounter(member.client, guild, counter);
-          }
-        }
-      } catch (error) {
-        logger.debug('Error updating counters on member join:', error);
-      }
-
-      try {
-        const backupKey = `guild:${guild.id}:birthdays:left`;
-        const backup = (await member.client.db.get(backupKey)) || {};
-        if (backup[user.id]) {
-          const { month, day } = backup[user.id];
-          await dbSetBirthday(member.client, guild.id, user.id, month, day);
-          delete backup[user.id];
-          await member.client.db.set(backupKey, backup);
-          logger.debug(`Birthday restored for user ${user.id} in guild ${guild.id}`);
-        }
-      } catch (error) {
-        logger.debug('Error restoring birthday on member join:', error);
-      }
-    } catch (error) {
-      logger.error('Error in guildMemberAdd event:', error);
-    }
-  },
-};
-
-async function handleVerification(member, guild, verificationConfig, client) {
-  const { autoVerifyOnJoin } = await import('../services/verificationService.js');
-
-  try {
-    const result = await autoVerifyOnJoin(client, guild, member, verificationConfig);
-
-    if (result.autoVerified) {
-      logger.info('User auto-verified on join', {
-        guildId: guild.id,
-        userId: member.id,
-        userTag: member.user.tag,
-        roleName: result.roleName,
-        criteria: result.criteria,
-      });
-    } else {
-      logger.debug('User not auto-verified on join', {
-        guildId: guild.id,
-        userId: member.id,
-        reason: result.reason,
-      });
-    }
-  } catch (error) {
-    logger.error('Error in auto-verification for member', {
-      guildId: guild.id,
-      userId: member.id,
-      userTag: member.user.tag,
-      error: error.message,
-    });
-  }
-}
-
-async function assignRoleSafely(member, role) {
-  try {
-    await member.roles.add(role);
-  } catch (error) {
-    logger.warn(`Failed to assign role ${role.id} to member ${member.id}:`, error);
-  }
-}
