@@ -13,6 +13,25 @@ function isInteractionUnavailableError(error) {
     return INTERACTION_UNAVAILABLE_CODES.has(error?.code);
 }
 
+function normalizeEphemeralOptions(options) {
+    if (!options || typeof options !== 'object') {
+        return options;
+    }
+
+    const { ephemeral, flags, ...rest } = options;
+    if (ephemeral === true) {
+        const nextFlags = typeof flags === 'number'
+            ? (flags | MessageFlags.Ephemeral)
+            : MessageFlags.Ephemeral;
+        return { ...rest, flags: nextFlags };
+    }
+
+    if (ephemeral === false && typeof flags === 'number') {
+        return { ...rest, flags: flags & ~MessageFlags.Ephemeral };
+    }
+
+    return rest;
+}
 function sanitizeEditReplyOptions(options = {}) {
     if (!options || typeof options !== 'object') {
         return options;
