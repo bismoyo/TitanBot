@@ -7,10 +7,10 @@ import { getGuildBirthdays, deleteBirthday } from '../utils/database.js';
 import { deleteUserLevelData } from '../services/leveling/leveling.js';
 import { logger } from '../utils/logger.js';
 
-function getFooterIconUrl(guild, client) {
+function getServerFooterIconUrl(guild, client) {
   return (
-    client?.user?.displayAvatarURL({ extension: 'png', size: 128 }) ||
     guild?.iconURL({ extension: 'png', size: 128 }) ||
+    client?.user?.displayAvatarURL({ extension: 'png', size: 128 }) ||
     undefined
   );
 }
@@ -22,7 +22,7 @@ export default {
   async execute(member) {
     try {
       const { guild, user } = member;
-      const footerIconUrl = getFooterIconUrl(guild, member.client);
+      const footerIconUrl = getServerFooterIconUrl(guild, member.client);
 
       const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
 
