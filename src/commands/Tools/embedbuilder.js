@@ -15,7 +15,6 @@ import {
     ChannelType,
     EmbedBuilder,
     LabelBuilder,
-    RadioGroupBuilder,
     FileUploadBuilder,
     TextDisplayBuilder,
 } from 'discord.js';
@@ -49,6 +48,14 @@ function isValidUrl(str) {
     } catch {
         return false;
     }
+}
+
+function isImageAttachment(file) {
+    if (!file) return false;
+    return (
+        file.contentType?.startsWith('image/') ||
+        /\.(png|jpe?g|gif|webp)$/i.test(file.name || '')
+    );
 }
 
 function isValidHex(str) {
@@ -112,12 +119,16 @@ function buildDashboardEmbed(state) {
     const trunc = (str, n) =>
         str.length > n ? str.substring(0, n) + '…' : str;
 
+    const footerStatus = state.footer?.text
+        ? `\`${trunc(state.footer.text, 30)}\`${state.footer?.iconUrl ? ' (🖼 icon set)' : ''}`
+        : '`Not set`';
+
     const lines = [
         `**Title** › ${state.title ? `\`${trunc(state.title, 40)}\`` : '`Not set`'}`,
         `**Description** › ${state.description ? `${state.description.length} character(s)` : '`Not set`'}`,
         `**Color** › ${state.color ? `\`${state.color}\`` : '`Default`'}`,
         `**Author** › ${state.author?.name ? `\`${trunc(state.author.name, 30)}\`` : '`Not set`'}`,
-        `**Footer** › ${state.footer?.text ? `\`${trunc(state.footer.text, 30)}\`` : '`Not set`'}`,
+        `**Footer** › ${footerStatus}`,
         `**Thumbnail** › ${state.thumbnail ? '✅ Set' : '`Not set`'}`,
         `**Image** › ${state.image ? '✅ Set' : '`Not set`'}`,
         `**Timestamp** › ${state.timestamp ? '✅ Enabled' : '`Disabled`'}`,
@@ -434,30 +445,47 @@ async function handleSetAuthor(selectInteraction, rootInteraction, state) {
 }
 
 async function handleSetFooter(selectInteraction, rootInteraction, state) {
+    const infoText = new TextDisplayBuilder().setContent(
+        'Isi **Footer Text** lalu masukkan **Footer Icon URL** atau **upload file gambar** di bawah. Jika keduanya diisi, file upload yang dipakai.',
+    );
+
+    const textLabel = new LabelBuilder()
+        .setLabel('Footer Text (leave blank to remove)')
+        .setTextInputComponent(
+            new TextInputBuilder()
+                .setCustomId('footer_text')
+                .setStyle(TextInputStyle.Short)
+                .setValue(state.footer?.text || '')
+                .setMaxLength(2048)
+                .setRequired(false)
+                .setPlaceholder('Built with TitanBot'),
+        );
+
+    const urlLabel = new LabelBuilder()
+        .setLabel('Footer Icon URL (optional)')
+        .setTextInputComponent(
+            new TextInputBuilder()
+                .setCustomId('footer_icon')
+                .setStyle(TextInputStyle.Short)
+                .setValue(state.footer?.iconUrl || '')
+                .setRequired(false)
+                .setPlaceholder('https://example.com/icon.png'),
+        );
+
+    const fileLabel = new LabelBuilder()
+        .setLabel('Or upload a footer icon file (optional)')
+        .setFileUploadComponent(
+            new FileUploadBuilder()
+                .setCustomId('footer_icon_file')
+                .setMaxValues(1)
+                .setRequired(false),
+        );
+
     const modal = new ModalBuilder()
         .setCustomId('eb_footer')
         .setTitle('Set Footer')
-        .addComponents(
-            new ActionRowBuilder().addComponents(
-                new TextInputBuilder()
-                    .setCustomId('footer_text')
-                    .setLabel('Footer Text (leave blank to remove)')
-                    .setStyle(TextInputStyle.Short)
-                    .setValue(state.footer?.text || '')
-                    .setMaxLength(2048)
-                    .setRequired(false)
-                    .setPlaceholder('Built with TitanBot'),
-            ),
-            new ActionRowBuilder().addComponents(
-                new TextInputBuilder()
-                    .setCustomId('footer_icon')
-                    .setLabel('Footer Icon URL (optional)')
-                    .setStyle(TextInputStyle.Short)
-                    .setValue(state.footer?.iconUrl || '')
-                    .setRequired(false)
-                    .setPlaceholder('https://example.com/icon.png'),
-            ),
-        );
+        .addTextDisplayComponents(infoText)
+        .addLabelComponents(textLabel, urlLabel, fileLabel);
 
     const shown = await InteractionHelper.safeShowModal(selectInteraction, modal);
     if (!shown) return;
@@ -471,18 +499,33 @@ async function handleSetFooter(selectInteraction, rootInteraction, state) {
 
     if (!submitted) return;
 
-    const text    = submitted.fields.getTextInputValue('footer_text').trim();
-    const iconUrl = submitted.fields.getTextInputValue('footer_icon').trim();
+    const text = submitted.fields.getTextInputValue('footer_text').trim();
+    const urlInput = submitted.fields.getTextInputValue('footer_icon').trim();
+    const uploadedFile = submitted.fields.getUploadedFiles('footer_icon_file')?.first();
 
-    if (iconUrl && !isValidUrl(iconUrl)) {
-        await replyUserError(submitted, {
-            type: ErrorTypes.USER_INPUT,
-            message: 'Footer icon URL must be a valid `https://` URL.',
-        });
-        return;
+    let resolvedIconUrl = null;
+
+    if (uploadedFile) {
+        if (!isImageAttachment(uploadedFile)) {
+            await replyUserError(submitted, {
+                type: ErrorTypes.USER_INPUT,
+                message: 'File footer icon harus berupa gambar (PNG, JPG, GIF, atau WEBP).',
+            });
+            return;
+        }
+        resolvedIconUrl = uploadedFile.url;
+    } else if (urlInput) {
+        if (!isValidUrl(urlInput)) {
+            await replyUserError(submitted, {
+                type: ErrorTypes.USER_INPUT,
+                message: 'Footer icon URL must be a valid `https://` URL.',
+            });
+            return;
+        }
+        resolvedIconUrl = urlInput;
     }
 
-    state.footer = text ? { text, iconUrl: iconUrl || null } : null;
+    state.footer = text ? { text, iconUrl: resolvedIconUrl } : null;
 
     await submitted.deferUpdate().catch(() => {});
     await refreshDashboard(rootInteraction, state);
@@ -572,591 +615,4 @@ async function handleSetImages(selectInteraction, rootInteraction, state) {
             if (!shown) return;
 
             const submitted = await imgInter
-                .awaitModalSubmit({
-                    filter: i => i.customId === modalId && i.user.id === imgInter.user.id,
-                    time: 120_000,
-                })
-                .catch(() => null);
-            if (!submitted) return;
-
-            const uploadedFile = submitted.fields.getUploadedFiles('image_file')?.first();
-            const urlInput = submitted.fields.getTextInputValue('image_url').trim();
-
-            if (uploadedFile) {
-                const isImage =
-                    uploadedFile.contentType?.startsWith('image/') ||
-                    /\.(png|jpe?g|gif|webp)$/i.test(uploadedFile.name || '');
-
-                if (!isImage) {
-                    await replyUserError(submitted, {
-                        type: ErrorTypes.USER_INPUT,
-                        message: 'File yang diupload harus berupa gambar (PNG, JPG, GIF, atau WEBP).',
-                    });
-                    return;
-                }
-
-                if (isThumb) state.thumbnail = uploadedFile.url;
-                else state.image = uploadedFile.url;
-            } else if (urlInput) {
-                if (!isValidUrl(urlInput)) {
-                    await replyUserError(submitted, {
-                        type: ErrorTypes.USER_INPUT,
-                        message: 'Image URL must be a valid `https://` link to a publicly accessible image.',
-                    });
-                    return;
-                }
-
-                if (isThumb) state.thumbnail = urlInput;
-                else state.image = urlInput;
-            } else {
-                if (isThumb) state.thumbnail = null;
-                else state.image = null;
-            }
-
-            await submitted.deferUpdate().catch(() => {});
-            await refreshDashboard(rootInteraction, state);
-        } catch (error) {
-            logger.warn('Embed builder image picker interaction failed:', error.message);
-        }
-    });
-}
-
-async function handleAddField(selectInteraction, rootInteraction, state) {
-    if (state.fields.length >= MAX_FIELDS) {
-        await selectInteraction.deferUpdate();
-        await replyUserError(selectInteraction, {
-            type: ErrorTypes.VALIDATION,
-            message: `Maximum of ${MAX_FIELDS} fields reached.`,
-        });
-        return;
-    }
-
-    const modal = new ModalBuilder()
-        .setCustomId('eb_add_field')
-        .setTitle('Add Field')
-        .addComponents(
-            new ActionRowBuilder().addComponents(
-                new TextInputBuilder()
-                    .setCustomId('field_name')
-                    .setLabel('Field Name (max 256 characters)')
-                    .setStyle(TextInputStyle.Short)
-                    .setMaxLength(256)
-                    .setRequired(true),
-            ),
-            new ActionRowBuilder().addComponents(
-                new TextInputBuilder()
-                    .setCustomId('field_value')
-                    .setLabel('Field Value (max 1024 characters)')
-                    .setStyle(TextInputStyle.Paragraph)
-                    .setMaxLength(1024)
-                    .setRequired(true),
-            ),
-            new ActionRowBuilder().addComponents(
-                new TextInputBuilder()
-                    .setCustomId('field_inline')
-                    .setLabel('Inline? (yes / no)')
-                    .setStyle(TextInputStyle.Short)
-                    .setValue('no')
-                    .setMaxLength(5)
-                    .setRequired(false),
-            ),
-        );
-
-    const shown = await InteractionHelper.safeShowModal(selectInteraction, modal);
-    if (!shown) return;
-
-    const submitted = await selectInteraction
-        .awaitModalSubmit({
-            filter: i => i.customId === 'eb_add_field' && i.user.id === selectInteraction.user.id,
-            time: 120_000,
-        })
-        .catch(() => null);
-    if (!submitted) return;
-
-    const name = submitted.fields.getTextInputValue('field_name').trim();
-    const value = submitted.fields.getTextInputValue('field_value').trim();
-    const inlineRaw = submitted.fields.getTextInputValue('field_inline').trim().toLowerCase();
-    const inline = ['yes', 'y', 'true', '1'].includes(inlineRaw);
-
-    state.fields.push({ name, value, inline });
-    await submitted.deferUpdate().catch(() => {});
-    await refreshDashboard(rootInteraction, state);
-}
-
-async function handleEditField(selectInteraction, rootInteraction, state) {
-    await selectInteraction.deferUpdate();
-
-    const pickSelect = new StringSelectMenuBuilder()
-        .setCustomId('eb_edit_field_pick')
-        .setPlaceholder('Select a field to edit...')
-        .addOptions(
-            state.fields.slice(0, 25).map((f, i) =>
-                new StringSelectMenuOptionBuilder()
-                    .setLabel(`${i + 1}. ${f.name.substring(0, 50)}`)
-                    .setDescription(`${f.value.substring(0, 90)}${f.value.length > 90 ? '…' : ''}`)
-                    .setValue(String(i))
-                    .setEmoji('📝'),
-            ),
-        );
-
-    await selectInteraction.followUp({
-        embeds: [
-            new EmbedBuilder()
-                .setTitle('Edit Field')
-                .setDescription('Select the field you want to edit.')
-                .setColor(getColor('info')),
-        ],
-        components: [new ActionRowBuilder().addComponents(pickSelect)],
-        flags: MessageFlags.Ephemeral,
-    });
-
-    const editCollector = rootInteraction.channel.createMessageComponentCollector({
-        componentType: ComponentType.StringSelect,
-        filter: i => i.user.id === selectInteraction.user.id && i.customId === 'eb_edit_field_pick',
-        time: 60_000,
-        max: 1,
-    });
-
-    editCollector.on('collect', async editInter => {
-        const idx = parseInt(editInter.values[0], 10);
-        const field = state.fields[idx];
-        if (!field) return;
-
-        const modal = new ModalBuilder()
-            .setCustomId('eb_edit_field_modal')
-            .setTitle(`Edit Field #${idx + 1}`)
-            .addComponents(
-                new ActionRowBuilder().addComponents(
-                    new TextInputBuilder()
-                        .setCustomId('field_name')
-                        .setLabel('Field Name')
-                        .setStyle(TextInputStyle.Short)
-                        .setValue(field.name)
-                        .setMaxLength(256)
-                        .setRequired(true),
-                ),
-                new ActionRowBuilder().addComponents(
-                    new TextInputBuilder()
-                        .setCustomId('field_value')
-                        .setLabel('Field Value')
-                        .setStyle(TextInputStyle.Paragraph)
-                        .setValue(field.value)
-                        .setMaxLength(1024)
-                        .setRequired(true),
-                ),
-                new ActionRowBuilder().addComponents(
-                    new TextInputBuilder()
-                        .setCustomId('field_inline')
-                        .setLabel('Inline? (yes / no)')
-                        .setStyle(TextInputStyle.Short)
-                        .setValue(field.inline ? 'yes' : 'no')
-                        .setMaxLength(5)
-                        .setRequired(false),
-                ),
-            );
-
-        const shown = await InteractionHelper.safeShowModal(editInter, modal);
-        if (!shown) return;
-
-        const submitted = await editInter
-            .awaitModalSubmit({
-                filter: i => i.customId === 'eb_edit_field_modal' && i.user.id === editInter.user.id,
-                time: 120_000,
-            })
-            .catch(() => null);
-        if (!submitted) return;
-
-        const name = submitted.fields.getTextInputValue('field_name').trim();
-        const value = submitted.fields.getTextInputValue('field_value').trim();
-        const inlineRaw = submitted.fields.getTextInputValue('field_inline').trim().toLowerCase();
-        const inline = ['yes', 'y', 'true', '1'].includes(inlineRaw);
-
-        state.fields[idx] = { name, value, inline };
-        await submitted.deferUpdate().catch(() => {});
-        await refreshDashboard(rootInteraction, state);
-    });
-}
-
-async function handleRemoveField(selectInteraction, rootInteraction, state) {
-    await selectInteraction.deferUpdate();
-
-    const pickSelect = new StringSelectMenuBuilder()
-        .setCustomId('eb_remove_field_pick')
-        .setPlaceholder('Select a field to remove...')
-        .addOptions(
-            state.fields.slice(0, 25).map((f, i) =>
-                new StringSelectMenuOptionBuilder()
-                    .setLabel(`${i + 1}. ${f.name.substring(0, 50)}`)
-                    .setDescription(
-                        `${f.value.substring(0, 90)}${f.value.length > 90 ? '…' : ''}`,
-                    )
-                    .setValue(String(i))
-                    .setEmoji('➖'),
-            ),
-        );
-
-    await selectInteraction.followUp({
-        embeds: [
-            new EmbedBuilder()
-                .setTitle('Remove Field')
-                .setDescription('Select the field you want to delete.')
-                .setColor(getColor('warning')),
-        ],
-        components: [new ActionRowBuilder().addComponents(pickSelect)],
-        flags: MessageFlags.Ephemeral,
-    });
-
-    const removeCollector = rootInteraction.channel.createMessageComponentCollector({
-        componentType: ComponentType.StringSelect,
-        filter: i =>
-            i.user.id === selectInteraction.user.id && i.customId === 'eb_remove_field_pick',
-        time: 60_000,
-        max: 1,
-    });
-
-    removeCollector.on('collect', async removeInter => {
-        await removeInter.deferUpdate();
-        const idx = parseInt(removeInter.values[0], 10);
-        state.fields.splice(idx, 1);
-        await refreshDashboard(rootInteraction, state);
-    });
-}
-
-async function handleReorderFields(selectInteraction, rootInteraction, state) {
-    await selectInteraction.deferUpdate();
-
-    const pickSelect = new StringSelectMenuBuilder()
-        .setCustomId('eb_reorder_pick')
-        .setPlaceholder('Select a field to move...')
-        .addOptions(
-            state.fields.slice(0, 25).map((f, i) =>
-                new StringSelectMenuOptionBuilder()
-                    .setLabel(`${i + 1}. ${f.name.substring(0, 50)}`)
-                    .setDescription(
-                        `${f.value.substring(0, 90)}${f.value.length > 90 ? '…' : ''}`,
-                    )
-                    .setValue(String(i))
-                    .setEmoji('↕️'),
-            ),
-        );
-
-    await selectInteraction.followUp({
-        embeds: [
-            new EmbedBuilder()
-                .setTitle('Reorder Fields')
-                .setDescription('Select a field, then use the arrows to move it up or down.')
-                .setColor(getColor('info')),
-        ],
-        components: [new ActionRowBuilder().addComponents(pickSelect)],
-        flags: MessageFlags.Ephemeral,
-    });
-
-    const pickCollector = rootInteraction.channel.createMessageComponentCollector({
-        componentType: ComponentType.StringSelect,
-        filter: i =>
-            i.user.id === selectInteraction.user.id && i.customId === 'eb_reorder_pick',
-        time: 60_000,
-        max: 1,
-    });
-
-    pickCollector.on('collect', async pickInter => {
-        await pickInter.deferUpdate();
-        const sourceIdx = parseInt(pickInter.values[0], 10);
-
-        const upBtn = new ButtonBuilder()
-            .setCustomId('eb_reorder_up')
-            .setLabel('Move Up')
-            .setStyle(ButtonStyle.Primary)
-            .setEmoji('⬆️')
-            .setDisabled(sourceIdx === 0);
-
-        const downBtn = new ButtonBuilder()
-            .setCustomId('eb_reorder_down')
-            .setLabel('Move Down')
-            .setStyle(ButtonStyle.Primary)
-            .setEmoji('⬇️')
-            .setDisabled(sourceIdx === state.fields.length - 1);
-
-        const cancelBtn = new ButtonBuilder()
-            .setCustomId('eb_reorder_cancel')
-            .setLabel('Cancel')
-            .setStyle(ButtonStyle.Secondary);
-
-        await pickInter.followUp({
-            embeds: [
-                new EmbedBuilder()
-                    .setTitle('Move Field')
-                    .setDescription(
-                        `Moving **${state.fields[sourceIdx].name}** — currently at position **${sourceIdx + 1}** of **${state.fields.length}**.`,
-                    )
-                    .setColor(getColor('info')),
-            ],
-            components: [new ActionRowBuilder().addComponents(upBtn, downBtn, cancelBtn)],
-            flags: MessageFlags.Ephemeral,
-        });
-
-        const dirCollector = rootInteraction.channel.createMessageComponentCollector({
-            componentType: ComponentType.Button,
-            filter: i =>
-                i.user.id === selectInteraction.user.id &&
-                ['eb_reorder_up', 'eb_reorder_down', 'eb_reorder_cancel'].includes(i.customId),
-            time: 30_000,
-            max: 1,
-        });
-
-        dirCollector.on('collect', async dirInter => {
-            await dirInter.deferUpdate();
-            if (dirInter.customId === 'eb_reorder_cancel') return;
-
-            const targetIdx =
-                dirInter.customId === 'eb_reorder_up' ? sourceIdx - 1 : sourceIdx + 1;
-
-            if (targetIdx < 0 || targetIdx >= state.fields.length) return;
-
-            const temp              = state.fields[sourceIdx];
-            state.fields[sourceIdx] = state.fields[targetIdx];
-            state.fields[targetIdx] = temp;
-
-            await refreshDashboard(rootInteraction, state);
-        });
-    });
-}
-
-async function handlePostEmbed(selectInteraction, rootInteraction, state, guild) {
-    if (
-        !state.title &&
-        !state.description &&
-        state.fields.length === 0 &&
-        !state.author?.name &&
-        !state.image &&
-        !state.thumbnail
-    ) {
-        await selectInteraction.deferUpdate();
-        await replyUserError(selectInteraction, {
-            type: ErrorTypes.VALIDATION,
-            message: 'Add at least a title, description, field, or image before posting.',
-        });
-        return;
-    }
-
-    await selectInteraction.deferUpdate();
-
-    const chanSelect = new ChannelSelectMenuBuilder()
-        .setCustomId('eb_post_channel')
-        .setPlaceholder('Select a channel...')
-        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement);
-
-    await selectInteraction.followUp({
-        embeds: [
-            new EmbedBuilder()
-                .setTitle('Post Embed')
-                .setDescription('Select the channel where this embed will be sent.')
-                .setColor(getColor('info')),
-        ],
-        components: [new ActionRowBuilder().addComponents(chanSelect)],
-        flags: MessageFlags.Ephemeral,
-    });
-
-    const chanCollector = rootInteraction.channel.createMessageComponentCollector({
-        componentType: ComponentType.ChannelSelect,
-        filter: i =>
-            i.user.id === selectInteraction.user.id && i.customId === 'eb_post_channel',
-        time: 60_000,
-        max: 1,
-    });
-
-    chanCollector.on('collect', async chanInter => {
-        await chanInter.deferUpdate();
-        const channel = chanInter.channels.first();
-
-        if (!channel) {
-            await replyUserError(chanInter, {
-                type: ErrorTypes.USER_INPUT,
-                message: 'Could not resolve the selected channel.',
-            });
-            return;
-        }
-
-        const perms = channel.permissionsFor(guild.members.me);
-        if (!perms?.has([PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
-            await replyUserError(chanInter, {
-                type: ErrorTypes.PERMISSION,
-                message: `I need **Send Messages** and **Embed Links** permissions in ${channel} to post there.`,
-            });
-            return;
-        }
-
-        const finalEmbed = buildPreviewEmbed(state);
-
-        if (finalEmbed.data.description === '*(Empty — use the menu below to add content)*') {
-            finalEmbed.setDescription(null);
-        }
-
-        await channel.send({ embeds: [finalEmbed] });
-
-        await chanInter.followUp({
-            embeds: [successEmbed('Embed Sent', `Your embed has been posted to ${channel}.`)],
-            flags: MessageFlags.Ephemeral,
-        });
-    });
-}
-
-async function handleJsonExport(selectInteraction, rootInteraction, state) {
-    await selectInteraction.deferUpdate();
-
-    const previewEmbed = buildPreviewEmbed(state);
-    const json = JSON.stringify(previewEmbed.toJSON(), null, 2);
-
-    if (json.length <= 3980) {
-        await selectInteraction.followUp({
-            embeds: [
-                new EmbedBuilder()
-                    .setTitle('Embed JSON')
-                    .setDescription(`\`\`\`json\n${json}\n\`\`\``)
-                    .setColor(getColor('info')),
-            ],
-            flags: MessageFlags.Ephemeral,
-        });
-    } else {
-        await selectInteraction.followUp({
-            embeds: [
-                new EmbedBuilder()
-                    .setTitle('Embed JSON')
-                    .setDescription('The JSON is too long to display inline — see the attached file.')
-                    .setColor(getColor('info')),
-            ],
-            files: [
-                {
-                    attachment: Buffer.from(json, 'utf-8'),
-                    name: 'embed.json',
-                },
-            ],
-            flags: MessageFlags.Ephemeral,
-        });
-    }
-}
-
-export default {
-    slashOnly: true,
-    data: new SlashCommandBuilder()
-        .setName('embedbuilder')
-        .setDescription('Build and post a fully custom embed with live preview')
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
-
-    async execute(interaction) {
-        try {
-            const deferSuccess = await InteractionHelper.safeDefer(interaction, {
-                flags: MessageFlags.Ephemeral,
-            });
-            if (!deferSuccess) return;
-
-            const guild = interaction.guild;
-
-            const state = {
-                title:       null,
-                description: null,
-                color:       getColor('primary'),
-                author:      null,
-                footer:      null,
-                thumbnail:   null,
-                image:       null,
-                timestamp:   false,
-                fields:      [],
-            };
-
-            await refreshDashboard(interaction, state);
-
-            const collector = interaction.channel.createMessageComponentCollector({
-                componentType: ComponentType.Button,
-                filter: i =>
-                    i.user.id === interaction.user.id && i.customId.startsWith('eb_main_'),
-                time: IDLE_TIMEOUT,
-            });
-
-            collector.on('collect', async ci => {
-                try {
-                    switch (ci.customId) {
-                        case 'eb_main_edit_content':
-                            await handleEditContent(ci, interaction, state);
-                            break;
-                        case 'eb_main_set_color':
-                            await handleSetColor(ci, interaction, state);
-                            break;
-                        case 'eb_main_set_images':
-                            await handleSetImages(ci, interaction, state);
-                            break;
-                        case 'eb_main_set_author':
-                            await handleSetAuthor(ci, interaction, state);
-                            break;
-                        case 'eb_main_set_footer':
-                            await handleSetFooter(ci, interaction, state);
-                            break;
-                        case 'eb_main_post_embed':
-                            await handlePostEmbed(ci, interaction, state, guild);
-                            break;
-                        case 'eb_main_add_field':
-                            await handleAddField(ci, interaction, state);
-                            break;
-                        case 'eb_main_edit_field':
-                            await handleEditField(ci, interaction, state);
-                            break;
-                        case 'eb_main_remove_field':
-                            await handleRemoveField(ci, interaction, state);
-                            break;
-                        case 'eb_main_reorder_fields':
-                            await handleReorderFields(ci, interaction, state);
-                            break;
-                        case 'eb_main_toggle_timestamp':
-                            state.timestamp = !state.timestamp;
-                            await ci.deferUpdate();
-                            await refreshDashboard(interaction, state);
-                            break;
-                        case 'eb_main_json_export':
-                            await handleJsonExport(ci, interaction, state);
-                            break;
-                        case 'eb_main_reset_all':
-                            state.title       = null;
-                            state.description = null;
-                            state.color       = getColor('primary');
-                            state.author      = null;
-                            state.footer      = null;
-                            state.thumbnail   = null;
-                            state.image       = null;
-                            state.timestamp   = false;
-                            state.fields      = [];
-                            await ci.deferUpdate();
-                            await refreshDashboard(interaction, state);
-                            break;
-                        default:
-                            await ci.deferUpdate();
-                    }
-                } catch (error) {
-                    logger.error('Error in embedbuilder collector:', error);
-                    const msg =
-                        error instanceof TitanBotError
-                            ? error.userMessage || 'An error occurred.'
-                            : 'An unexpected error occurred.';
-                    if (!ci.replied && !ci.deferred) await ci.deferUpdate().catch(() => {});
-                    await replyUserError(ci, {
-                        type: ErrorTypes.UNKNOWN,
-                        message: msg,
-                    }).catch(() => {});
-                }
-            });
-
-            collector.on('end', async (_, reason) => {
-                if (reason === 'time') {
-                    await InteractionHelper.safeEditReply(interaction, { components: [] }).catch(() => {});
-                }
-            });
-        } catch (error) {
-            if (error instanceof TitanBotError) throw error;
-            logger.error('Unexpected error in embedbuilder:', error);
-            throw new TitanBotError(
-                `embedbuilder failed: ${error.message}`,
-                ErrorTypes.UNKNOWN,
-                'Failed to open the embed builder.',
-            );
-        }
-    },
-};
+                .awaitModalSubmit
