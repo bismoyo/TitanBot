@@ -130,3 +130,95 @@ export default {
 
       const invitedByFieldValue = inviteInfo.type === 'invite'
         ? [
+            inviteInfo.inviterId ? `<@${inviteInfo.inviterId}>` : 'Unknown user',
+            typeof activeInvitesCount === 'number' ? `Active Invites: ${activeInvitesCount}` : null,
+          ].filter(Boolean).join('\n')
+        : inviteInfo.type === 'vanity'
+          ? 'Vanity URL'
+          : 'Unknown / Direct join';
+
+      const inviteCodeFieldValue = inviteInfo.code
+        ? `\`${inviteInfo.code}\``
+        : '`None`';
+
+      const createdUnix = Math.floor(user.createdTimestamp / 1000);
+      const joinedUnix = Math.floor((member.joinedTimestamp || Date.now()) / 1000);
+
+      try {
+        const customInviteEmbed = new EmbedBuilder()
+          .setColor(getColor('success'))
+          .setAuthor({ name: 'Member Joined via Invite' })
+          .setDescription(`${user.toString()} joined the server.`)
+          .setThumbnail(user.displayAvatarURL({ dynamic: true }))
+          .addFields(
+            {
+              name: 'Joiner',
+              value: `${user.toString()} (${user.username})\nID: ${user.id}`,
+              inline: false,
+            },
+            {
+              name: 'Invited By',
+              value: invitedByFieldValue,
+              inline: false,
+            },
+            {
+              name: 'Invite Code',
+              value: inviteCodeFieldValue,
+              inline: false,
+            },
+            {
+              name: 'Account Created',
+              value: `<t:${createdUnix}:R> (<t:${createdUnix}:D>)`,
+              inline: false,
+            },
+            {
+              name: 'Joined Server',
+              value: `<t:${joinedUnix}:R> (<t:${joinedUnix}:D>)`,
+              inline: false,
+            },
+            {
+              name: 'Member Count',
+              value: `${guild.memberCount}`,
+              inline: false,
+            },
+          )
+          .setFooter({ text: `${guild.name} • Invite Log` })
+          .setTimestamp();
+
+        const auditChannelId =
+          config?.logging?.channels?.audit ||
+          config?.logging?.channelId ||
+          config?.auditLogChannelId;
+
+        if (auditChannelId) {
+          const auditChannel =
+            guild.channels.cache.get(auditChannelId) ??
+            await guild.channels.fetch(auditChannelId).catch(() => null);
+          const me = guild.members.me;
+          const perms = auditChannel?.isTextBased?.() && me
+            ? auditChannel.permissionsFor(me)
+            : null;
+
+          if (perms?.has([
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.EmbedLinks,
+          ])) {
+            await auditChannel.send({ embeds: [customInviteEmbed] });
+          }
+        } else {
+          logger.debug(`No audit channel configured for ${EVENT_TYPES.MEMBER_JOIN} in guild ${guild.id}`);
+        }
+      } catch (error) {
+        logger.debug('Error logging member join:', error);
+      }
+
+      try {
+        const counters = await getServerCounters(member.client, guild.id);
+        for (const counter of counters) {
+          if (counter && counter.type && counter.channelId && counter.enabled !== false) {
+            await updateCounter(member.client, guild, counter);
+          }
+        }
+      } catch (error) {
+        logger.debug('Error updating counters on member join:', error);
