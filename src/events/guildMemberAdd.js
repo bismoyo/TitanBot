@@ -4,6 +4,7 @@ import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getWelcomeConfig } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
+import { resolveUsedInvite } from '../services/inviteTrackerService.js';
 import { getServerCounters, updateCounter } from '../services/serverstatsService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
@@ -126,6 +127,17 @@ export default {
             await handleVerification(member, guild, config.verification, member.client);
         }
 
+        const inviteInfo = await resolveUsedInvite(member);
+
+        let invitedByText = 'Unknown / Direct join';
+        if (inviteInfo.type === 'invite') {
+            const inviterPart = inviteInfo.inviterId ? `<@${inviteInfo.inviterId}> (\`${inviteInfo.inviterId}\`)` : 'Unknown user';
+            const usesPart = typeof inviteInfo.uses === 'number' ? ` • **Uses:** ${inviteInfo.uses}` : '';
+            invitedByText = `${inviterPart} via code \`${inviteInfo.code}\`${usesPart}`;
+        } else if (inviteInfo.type === 'vanity') {
+            invitedByText = `Vanity URL (\`${inviteInfo.code}\`)`;
+        }
+      
         try {
             await logEvent({
                 client: member.client,
@@ -138,6 +150,7 @@ export default {
                         `**ID:** \`${user.id}\``,
                         `**Created:** <t:${Math.floor(user.createdTimestamp / 1000)}:R>`,
                         `**Members:** ${guild.memberCount}`,
+                        `**Invited by:** ${invitedByText}`,
                     ],
                     quoted: false,
                     thumbnail: user.displayAvatarURL({ dynamic: true }),
