@@ -8,10 +8,10 @@ import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inv
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 
-function getBotFooterIconUrl(client, guild) {
+function getServerFooterIconUrl(guild, client) {
   return (
-    client?.user?.displayAvatarURL({ extension: 'png', size: 128 }) ||
     guild?.iconURL({ extension: 'png', size: 128 }) ||
+    client?.user?.displayAvatarURL({ extension: 'png', size: 128 }) ||
     undefined
   );
 }
@@ -23,7 +23,7 @@ export default {
   async execute(member) {
     try {
       const { guild, user } = member;
-      const footerIconUrl = getBotFooterIconUrl(member.client, guild);
+      const footerIconUrl = getServerFooterIconUrl(guild, member.client);
 
       const config = await getGuildConfig(member.client, guild.id);
       const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
