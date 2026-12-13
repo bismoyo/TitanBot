@@ -26,7 +26,7 @@ plugins:
       userAgent: "TitanBot"
     oauth:
       enabled: true
-      refreshToken: "1//05FAvdIwbH0DLCgYIARAAGAUSSQF-L9IrMnrRSJf9MzPgvANZHJYiiYBgEsHfHJYjgzbEtM3e8i34QeRPz9zBQ4aYAUgcUvOEWOrX-jWCRE4GQiB1PwM85pEwD8A"
+      refreshToken: "${YOUTUBE_REFRESH_TOKEN}"
     clients:
       - MUSIC
       - TV
