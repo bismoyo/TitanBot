@@ -32,6 +32,8 @@ export function initializeMusic(client) {
         },
         defaultSearchPlatform: lavalinkConfig.defaultSearchPlatform,
         restVersion: lavalinkConfig.restVersion,
+        reconnectTimeout: 5000,
+        reconnectTries: 50,
         bypassChecks: {
             nodeFetchInfo: true,
         },
@@ -64,3 +66,4 @@ export function initRiffyAfterReady(client) {
         logger.info('Riffy voice connection manager initialized.');
     }
 }
+
