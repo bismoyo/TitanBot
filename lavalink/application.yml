@@ -22,8 +22,7 @@ plugins:
     allowDirectVideoIds: true
     allowDirectPlaylistIds: true
     oauth:
-      enabled: true
-      refreshToken: "1//05xK7wEpfokDpCgYIARAAGAUSSQF-L9IrksIBP1uJGmwaf_vxGvlCwB2SapH2aVitybv06keNJq72LMX-hCnxiymKNZ3yH6JRKIDXz_Mw6PygKDF2LOI8_gc2qAU"
+      enabled: false
     clients:
       - MUSIC
       - WEB
