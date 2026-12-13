@@ -7,6 +7,14 @@ import { getGuildBirthdays, deleteBirthday } from '../utils/database.js';
 import { deleteUserLevelData } from '../services/leveling/leveling.js';
 import { logger } from '../utils/logger.js';
 
+function getFooterIconUrl(guild, client) {
+  return (
+    client?.user?.displayAvatarURL({ extension: 'png', size: 128 }) ||
+    guild?.iconURL({ extension: 'png', size: 128 }) ||
+    undefined
+  );
+}
+
 export default {
   name: Events.GuildMemberRemove,
   once: false,
@@ -14,6 +22,7 @@ export default {
   async execute(member) {
     try {
       const { guild, user } = member;
+      const footerIconUrl = getFooterIconUrl(guild, member.client);
 
       const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
 
@@ -62,7 +71,10 @@ export default {
               .setDescription(goodbyeMessage)
               .setColor(welcomeConfig.leaveEmbed?.color || getColor('error'))
               .setThumbnail(user.displayAvatarURL())
-              .setFooter({ text: embedFooter });
+              .setFooter({
+                text: embedFooter,
+                iconURL: footerIconUrl,
+              });
 
             if (showLeaveTimestamp) {
               embed.setTimestamp();
