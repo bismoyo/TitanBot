@@ -4,23 +4,6 @@ server:
 
 lavalink:
   plugins:
-    - dependency: "dev.lavalink.youtube:youtube-plugin:7e11ffa8e378047f92cf6f61306be769d3bddb80"
-      snapshot: true
-  server:
-    password: "${LAVALINK_PASSWORD:...}"
-    sources:
-      youtube: false
-      bandcamp: true
-      soundcloud: true
-      http: true
-      local: false
-
-server:
-  port: 2333
-  address: 0.0.0.0
-
-lavalink:
-  plugins:
     - dependency: "dev.lavalink.youtube:youtube-plugin:f45bbb7aebfcbc1c553769e04af6cd43afa8b7c3"
       snapshot: true
   server:
