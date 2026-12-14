@@ -242,18 +242,28 @@ const createTicketModalHandler = {
         priority
       );
 
-      // Ubah nama channel sesuai kategori (donation-..., bug-..., cheat-...)
-      if (channel && TICKET_TYPES[ticketType]) {
-        const baseName = channel.name.replace(/^ticket-/i, '');
-        const newChannelName = `${ticketType}-${baseName}`.slice(0, 100);
-        await channel.setName(newChannelName).catch(() => {});
-      }
-
-      // Kirim auto-message ke dalam channel ticket yang baru dibuat
+      // Kirim auto-message ke dalam channel ticket yang baru dibuat (2 pesan terpisah)
       if (channel) {
+        const autoMsgByType = {
+          donation: config.ticketAutoMsgDonation,
+          bug: config.ticketAutoMsgBug,
+          cheat: config.ticketAutoMsgCheat,
+        };
         const typeLabel = TICKET_TYPES[ticketType]?.label || 'Support';
+        const staffMention = config.ticketStaffRoleId ? ` <@&${config.ticketStaffRoleId}>` : '';
+        const customAutoMsg = autoMsgByType[ticketType]?.trim();
+
+        // Message pertama
         await channel.send({
-          content: `Halo ${interaction.user}, terima kasih sudah memakai layanan support tickets (**${typeLabel}**). Mohon menunggu, staff kami akan segera membalas ticket Anda.`,
+          content: `Halo ${interaction.user}, terima kasih sudah memakai layanan support tickets (**${typeLabel}**).${staffMention}`,
+          allowedMentions: config.ticketStaffRoleId
+            ? { roles: [config.ticketStaffRoleId], users: [interaction.user.id] }
+            : { users: [interaction.user.id] },
+        }).catch(() => {});
+
+        // Message kedua
+        await channel.send({
+          content: customAutoMsg || 'Mohon tunggu sebentar, staff kami akan segera membalas ticket kamu.',
         }).catch(() => {});
       }
 
