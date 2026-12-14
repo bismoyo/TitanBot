@@ -37,6 +37,20 @@ function getCasesKey(guildId) {
     return `mod_cases:${guildId}`;
 }
 
+function isSupportedLockChannel(channel) {
+    return (
+        Boolean(channel) &&
+        (channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement)
+    );
+}
+
+function isChannelLockedForEveryone(guild, channel) {
+    const everyoneRole = guild?.roles?.everyone;
+    if (!isSupportedLockChannel(channel) || !everyoneRole) return false;
+    const perms = channel.permissionsFor(everyoneRole);
+    return perms?.has(PermissionFlagsBits.SendMessages) === false;
+}
+
 async function readArrayDb(client, key) {
     if (!client?.db?.get) return [];
     const raw = await client.db.get(key).catch(() => null);
@@ -85,18 +99,21 @@ function parseUserIdsList(raw) {
         .filter(id => /^\d{15,22}$/.test(id));
 }
 
-function buildModDashboardPayload(guild, statusNote = null) {
+function buildModDashboardPayload(guild, channel, statusNote = null) {
+    const locked = isChannelLockedForEveryone(guild, channel);
+    const lockStatusLabel = locked ? '🟢 Lock: Enable (Terkunci)' : '⚪ Lock: Disable (Terbuka)';
+
     const embed = new EmbedBuilder()
         .setTitle('🛡️ Moderation Dashboard')
         .setDescription(
             `Panel kontrol moderasi full-button untuk **${guild.name}**.\n` +
-            'Klik tombol aksi yang dibutuhkan untuk membuka form atau menjalankan perintah.' +
-            (statusNote ? `\n\n**Aktivitas Terakhir:** ${statusNote}` : '')
+            `**Status Channel Ini:** ${lockStatusLabel}` +
+            (statusNote ? `\n**Aktivitas Terakhir:** ${statusNote}` : '')
         )
         .setColor(MOD_PANEL_COLOR)
         .addFields(
             { name: 'Baris 1 • Utama', value: '`Ban` • `Kick` • `DM` • `Purge`', inline: false },
-            { name: 'Baris 2 • Channel & Mute', value: '`Say` • `Lock` • `Unlock` • `Untimeout`', inline: false },
+            { name: 'Baris 2 • Channel & Mute', value: '`Say` • `Lock Toggle` • `Untimeout`', inline: false },
             { name: 'Baris 3 • Warn & Notes', value: '`Warn` • `Warnings` • `Note +` • `Note View`', inline: false },
             { name: 'Baris 4 • Mass & Riwayat', value: '`Unban` • `Masskick` • `Massban` • `Cases`', inline: false },
         )
@@ -112,8 +129,11 @@ function buildModDashboardPayload(guild, statusNote = null) {
 
     const row2 = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`mod_btn_say_${guild.id}`).setLabel('Say').setEmoji('📢').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`mod_btn_lock_${guild.id}`).setLabel('Lock').setEmoji('🔒').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`mod_btn_unlock_${guild.id}`).setLabel('Unlock').setEmoji('🔓').setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+            .setCustomId(`mod_btn_lock_toggle_${guild.id}`)
+            .setLabel(locked ? 'Lock: Enable' : 'Lock: Disable')
+            .setEmoji(locked ? '🔒' : '🔓')
+            .setStyle(locked ? ButtonStyle.Success : ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId(`mod_btn_untimeout_${guild.id}`).setLabel('Untimeout').setEmoji('⏱️').setStyle(ButtonStyle.Secondary),
     );
 
@@ -137,8 +157,8 @@ function buildModDashboardPayload(guild, statusNote = null) {
     };
 }
 
-async function refreshDashboard(rootInteraction, guild, statusNote) {
-    const payload = buildModDashboardPayload(guild, statusNote);
+async function refreshDashboard(rootInteraction, guild, channel, statusNote) {
+    const payload = buildModDashboardPayload(guild, channel, statusNote);
     await InteractionHelper.safeEditReply(rootInteraction, {
         ...payload,
         flags: MessageFlags.Ephemeral,
@@ -172,18 +192,93 @@ async function runModal(btnInteraction, modalId, title, fields) {
 async function handleButtonAction(btnInteraction, rootInteraction, guild, client) {
     const id = btnInteraction.customId;
 
-    if (id === `mod_btn_lock_${guild.id}` || id === `mod_btn_unlock_${guild.id}`) {
+    if (id === `mod_btn_lock_toggle_${guild.id}`) {
         await btnInteraction.deferReply({ flags: MessageFlags.Ephemeral });
+
         const channel = btnInteraction.channel;
+        const everyoneRole = guild.roles.everyone;
         const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
-        if (!channel || channel.type !== ChannelType.GuildText || !me?.permissions.has(PermissionFlagsBits.ManageChannels)) {
-            return btnInteraction.editReply({ embeds: [errorEmbed('Izin / Channel Error', 'Bot butuh izin **Manage Channels** di text channel ini.')] });
+
+        if (
+            !isSupportedLockChannel(channel) ||
+            !everyoneRole ||
+            !me?.permissions.has(PermissionFlagsBits.ManageChannels) ||
+            !channel.permissionsFor(me)?.has(PermissionFlagsBits.ManageChannels)
+        ) {
+            return btnInteraction.editReply({
+                embeds: [
+                    errorEmbed(
+                        'Permission / Channel Error',
+                        'Aksi ini membutuhkan text/announcement channel dan izin **Manage Channels** untuk bot.'
+                    ),
+                ],
+            });
         }
-        const isLock = id === `mod_btn_lock_${guild.id}`;
-        await channel.permissionOverwrites.edit(guild.roles.everyone, { SendMessages: isLock ? false : null });
-        logger.info(`ModDash ${isLock ? 'LOCK' : 'UNLOCK'} #${channel.name} by ${btnInteraction.user.tag}`);
-        await btnInteraction.editReply({ embeds: [successEmbed(isLock ? 'Channel Locked' : 'Channel Unlocked', `✅ <#${channel.id}> berhasil di-${isLock ? 'lock' : 'unlock'}.`)] });
-        await refreshDashboard(rootInteraction, guild, `${isLock ? 'Lock' : 'Unlock'} <#${channel.id}>`);
+
+        const currentlyLocked = isChannelLockedForEveryone(guild, channel);
+        const nextLockState = !currentlyLocked;
+
+        try {
+            await channel.permissionOverwrites.edit(
+                everyoneRole,
+                { SendMessages: nextLockState ? false : null },
+                { reason: `Channel lock ${nextLockState ? 'enabled' : 'disabled'} by ${btnInteraction.user.tag}` }
+            );
+        } catch (err) {
+            logger.error(`ModDash LOCK TOGGLE failed in #${channel.name}:`, err);
+            return btnInteraction.editReply({
+                embeds: [
+                    errorEmbed(
+                        'Channel Lock Error',
+                        `Gagal mengubah status lock ${channel}: ${err.message}`
+                    ),
+                ],
+            });
+        }
+
+        const caseId = createCaseId(nextLockState ? 'LOCK' : 'UNLOCK');
+        await recordModCase(client, guild.id, {
+            caseId,
+            type: nextLockState ? 'LOCK' : 'UNLOCK',
+            targetId: channel.id,
+            targetTag: `#${channel.name}`,
+            moderatorId: btnInteraction.user.id,
+            moderatorTag: btnInteraction.user.tag,
+            reason: `Toggle via dashboard (${nextLockState ? 'Lock: Enable' : 'Lock: Disable'})`,
+        });
+
+        await logEvent({
+            client,
+            guildId: guild.id,
+            eventType: EVENT_TYPES.CHANNEL_UPDATE || 'channelUpdate',
+            data: {
+                description: `${channel.toString()} lock ${nextLockState ? 'enabled' : 'disabled'} (${caseId}) by ${btnInteraction.user.tag}`,
+                userId: btnInteraction.user.id,
+                channelId: channel.id,
+                fields: [
+                    { name: 'Case ID', value: `\`${caseId}\``, inline: true },
+                    { name: 'Channel', value: `${channel}`, inline: true },
+                    { name: 'Status', value: nextLockState ? 'Lock: Enable' : 'Lock: Disable', inline: true },
+                ],
+            },
+        }).catch(() => {});
+
+        logger.info(`ModDash LOCK_TOGGLE [${caseId}] #${channel.name} -> ${nextLockState ? 'ENABLE' : 'DISABLE'} by ${btnInteraction.user.tag}`);
+
+        await btnInteraction.editReply({
+            embeds: [
+                successEmbed(
+                    nextLockState ? '🔒 **Channel Lock Enabled**' : '🔓 **Channel Lock Disabled**',
+                    `${channel} sekarang berstatus **${nextLockState ? 'Lock: Enable (Terkunci)' : 'Lock: Disable (Terbuka)'}**.`
+                ),
+            ],
+        });
+        await refreshDashboard(
+            rootInteraction,
+            guild,
+            channel,
+            `${nextLockState ? 'Lock: Enable' : 'Lock: Disable'} di <#${channel.id}> (\`${caseId}\`)`
+        );
         return;
     }
 
@@ -194,7 +289,10 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         if (recent.length === 0) {
             return btnInteraction.editReply({ embeds: [infoEmbed('Moderation Cases', 'Belum ada case moderasi tercatat.')] });
         }
-        const lines = recent.map(c => `• \`${c.caseId}\` **[${c.type}]** <@${c.targetId}> — ${c.reason}`);
+        const lines = recent.map(c => {
+            const targetDisplay = c.targetTag?.startsWith('#') ? `<#${c.targetId}>` : `<@${c.targetId}>`;
+            return `• \`${c.caseId}\` **[${c.type}]** ${targetDisplay} — ${c.reason}`;
+        });
         await btnInteraction.editReply({ embeds: [infoEmbed('10 Case Moderasi Terakhir', lines.join('\n').slice(0, 3900))] });
         return;
     }
@@ -238,7 +336,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         }).catch(() => {});
         logger.info(`ModDash BAN [${caseId}]: ${tagText} by ${submitted.user.tag}`);
         await submitted.editReply({ embeds: [successEmbed('Ban Berhasil', `✅ **${tagText}** (\`${caseId}\`) telah di-ban.`)] });
-        await refreshDashboard(rootInteraction, guild, `Ban **${tagText}** (\`${caseId}\`)`);
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Ban **${tagText}** (\`${caseId}\`)`);
         return;
     }
 
@@ -266,7 +364,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         await recordModCase(client, guild.id, { caseId, type: 'KICK', targetId, targetTag: member.user.tag, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
         logger.info(`ModDash KICK [${caseId}]: ${member.user.tag} by ${submitted.user.tag}`);
         await submitted.editReply({ embeds: [successEmbed('Kick Berhasil', `✅ **${member.user.tag}** (\`${caseId}\`) telah di-kick.`)] });
-        await refreshDashboard(rootInteraction, guild, `Kick **${member.user.tag}**`);
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Kick **${member.user.tag}**`);
         return;
     }
 
@@ -287,7 +385,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
             .then(async () => {
                 logger.info(`ModDash DM to ${user.tag} by ${submitted.user.tag}`);
                 await submitted.editReply({ embeds: [successEmbed('DM Terkirim', `✅ DM terkirim ke **${user.tag}**.`)] });
-                await refreshDashboard(rootInteraction, guild, `DM ke **${user.tag}**`);
+                await refreshDashboard(rootInteraction, guild, submitted.channel, `DM ke **${user.tag}**`);
             })
             .catch(async () => {
                 await submitted.editReply({ embeds: [errorEmbed('DM Gagal', `DM ke **${user.tag}** gagal dikirim.`)] });
@@ -318,7 +416,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         const deleted = await channel.bulkDelete(filtered, true);
         logger.info(`ModDash PURGE: ${deleted.size} in #${channel.name} by ${submitted.user.tag}`);
         await submitted.editReply({ embeds: [successEmbed('Purge Selesai', `✅ Menghapus **${deleted.size}** pesan di <#${channel.id}>.`)] });
-        await refreshDashboard(rootInteraction, guild, `Purge **${deleted.size}** pesan`);
+        await refreshDashboard(rootInteraction, guild, channel, `Purge **${deleted.size}** pesan`);
         return;
     }
 
@@ -333,7 +431,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         await submitted.channel.send({ content: text });
         logger.info(`ModDash SAY in #${submitted.channel.name} by ${submitted.user.tag}`);
         await submitted.editReply({ embeds: [successEmbed('Terkirim', `✅ Pesan dikirim ke <#${submitted.channelId}>.`)] });
-        await refreshDashboard(rootInteraction, guild, `Say di <#${submitted.channelId}>`);
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Say di <#${submitted.channelId}>`);
         return;
     }
 
@@ -352,7 +450,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         const caseId = createCaseId('UNTIMEOUT');
         await recordModCase(client, guild.id, { caseId, type: 'UNTIMEOUT', targetId, targetTag: member.user.tag, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
         await submitted.editReply({ embeds: [successEmbed('Untimeout Berhasil', `✅ Timeout **${member.user.tag}** dicabut.`)] });
-        await refreshDashboard(rootInteraction, guild, `Untimeout **${member.user.tag}**`);
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Untimeout **${member.user.tag}**`);
         return;
     }
 
@@ -372,7 +470,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         await writeArrayDb(client, getWarningsKey(guild.id, targetId), list);
         await recordModCase(client, guild.id, { caseId: warnId, type: 'WARN', targetId, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
         await submitted.editReply({ embeds: [successEmbed('Warn Tercatat', `✅ Warning \`${warnId}\` ditambahkan (Total: **${list.length}**).`)] });
-        await refreshDashboard(rootInteraction, guild, `Warn \`${targetId}\``);
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Warn \`${targetId}\``);
         return;
     }
 
@@ -405,7 +503,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         list.push({ id: noteId, note, moderator: submitted.user.tag, at: Date.now() });
         await writeArrayDb(client, getNotesKey(guild.id, targetId), list);
         await submitted.editReply({ embeds: [successEmbed('Usernote Tersimpan', `✅ Catatan \`${noteId}\` disimpan untuk \`${targetId}\`.`)] });
-        await refreshDashboard(rootInteraction, guild, `Note untuk \`${targetId}\``);
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Note untuk \`${targetId}\``);
         return;
     }
 
@@ -436,7 +534,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         const caseId = createCaseId('UNBAN');
         await recordModCase(client, guild.id, { caseId, type: 'UNBAN', targetId, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
         await submitted.editReply({ embeds: [successEmbed('Unban Berhasil', `✅ User \`${targetId}\` (\`${caseId}\`) telah di-unban.`)] });
-        await refreshDashboard(rootInteraction, guild, `Unban \`${targetId}\``);
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Unban \`${targetId}\``);
         return;
     }
 
@@ -460,7 +558,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
             }
         }
         await submitted.editReply({ embeds: [successEmbed('Masskick Selesai', `✅ Berhasil kick **${ok}** dari **${ids.length}** ID.`)] });
-        await refreshDashboard(rootInteraction, guild, `Masskick **${ok}** member`);
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Masskick **${ok}** member`);
         return;
     }
 
@@ -481,7 +579,7 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
             await guild.members.ban(uid, { reason: `[${submitted.user.tag}] ${reason}` }).then(() => { ok++; }).catch(() => {});
         }
         await submitted.editReply({ embeds: [successEmbed('Massban Selesai', `✅ Berhasil ban **${ok}** dari **${ids.length}** ID.`)] });
-        await refreshDashboard(rootInteraction, guild, `Massban **${ok}** user`);
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Massban **${ok}** user`);
     }
 }
 
@@ -503,7 +601,7 @@ export default {
 
         const guild = interaction.guild;
         const client = interaction.client;
-        const payload = buildModDashboardPayload(guild);
+        const payload = buildModDashboardPayload(guild, interaction.channel);
         const buttonPrefix = `mod_btn_`;
         const buttonSuffix = `_${guild.id}`;
 
