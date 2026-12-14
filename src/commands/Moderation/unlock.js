@@ -1,18 +1,17 @@
-import { SlashCommandBuilder, PermissionFlagsBits, PermissionsBitField, ChannelType } from 'discord.js';
-import { createEmbed, successEmbed, infoEmbed, warningEmbed } from '../../utils/embeds.js';
+import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
+import { successEmbed } from '../../utils/embeds.js';
 import { logEvent } from '../../utils/moderation.js';
 import { logger } from '../../utils/logger.js';
-import { getColor } from '../../config/bot.js';
-
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
+
 export default {
     data: new SlashCommandBuilder()
         .setName("unlock")
         .setDescription(
             "Unlocks the current channel (allows @everyone to send messages again).",
         )
-.setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
     category: "moderation",
 
     async execute(interaction, config, client) {
@@ -30,23 +29,28 @@ export default {
         const everyoneRole = interaction.guild.roles.everyone;
 
         try {
-            const currentPermissions = channel.permissionsFor(everyoneRole);
             if (
-                currentPermissions.has(PermissionFlagsBits.SendMessages) ===
-                    true ||
-                currentPermissions.has(PermissionFlagsBits.SendMessages) ===
-                    null
+                !channel ||
+                (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)
             ) {
-                return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `${channel} is not explicitly locked (everyone can already send messages).` });
+                return await replyUserError(interaction, {
+                    type: ErrorTypes.UNKNOWN,
+                    message: 'This command can only be used in a server text or announcement channel.',
+                });
+            }
+
+            const currentPermissions = channel.permissionsFor(everyoneRole);
+            if (currentPermissions?.has(PermissionFlagsBits.SendMessages) === true) {
+                return await replyUserError(interaction, {
+                    type: ErrorTypes.UNKNOWN,
+                    message: `${channel} is not locked (everyone can already send messages).`,
+                });
             }
 
             await channel.permissionOverwrites.edit(
                 everyoneRole,
-                { SendMessages: true },
-                {
-                    type: 0,
-                    reason: `Channel unlocked by ${interaction.user.tag}`,
-},
+                { SendMessages: null },
+                { reason: `Channel unlocked by ${interaction.user.tag}` },
             );
 
             await logEvent({
@@ -58,9 +62,9 @@ export default {
                     executor: `${interaction.user.tag} (${interaction.user.id})`,
                     metadata: {
                         channelId: channel.id,
-                        category: channel.parent?.name || 'None'
-                    }
-                }
+                        category: channel.parent?.name || 'None',
+                    },
+                },
             });
 
             await InteractionHelper.safeEditReply(interaction, {
@@ -73,7 +77,10 @@ export default {
             });
         } catch (error) {
             logger.error('Unlock command error:', error);
-            await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'An unexpected error occurred while trying to unlock the channel. Check my permissions (I need \'Manage Channels\').' });
+            await replyUserError(interaction, {
+                type: ErrorTypes.PERMISSION,
+                message: "An unexpected error occurred while trying to unlock the channel. Check my permissions (I need 'Manage Channels').",
+            });
         }
-    }
+    },
 };
