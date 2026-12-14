@@ -12,7 +12,7 @@ function buildProgressBar(current, needed, length = 10) {
   const filled = Math.round(ratio * length);
   const empty = Math.max(0, length - filled);
   const percent = Math.floor(ratio * 100);
-  const bar = `${'░'.repeat(filled)}${'░'.repeat(empty)}`;
+  const bar = `${'\u2591'.repeat(filled)}${'\u2591'.repeat(empty)}`;
   return `${bar} **${percent}%**`;
 }
 
@@ -73,7 +73,7 @@ export const addXp = wrapServiceBoundary(async function addXp(client, guild, mem
       totalXpEarnedInCall += xpToAdd;
       xpNeededForNextLevel = getXpForLevel(levelData.level);
 
-      logger.info(`🎉 ${member.user.tag} leveled up to level ${levelData.level} in ${guild.name}`);
+      logger.info(`\u{1F389} ${member.user.tag} leveled up to level ${levelData.level} in ${guild.name}`);
 
       if (config.roleRewards && config.roleRewards[levelData.level]) {
         await awardRoleReward(guild, member, config.roleRewards[levelData.level], levelData.level);
@@ -108,7 +108,7 @@ async function awardRoleReward(guild, member, roleId, level) {
     const role = guild.roles.cache.get(roleId);
 
     if (!role) {
-      logger.warn(`⚠️ Role ${roleId} not found for level ${level} reward in guild ${guild.id}`);
+      logger.warn(`\u26A0\uFE0F Role ${roleId} not found for level ${level} reward in guild ${guild.id}`);
       return;
     }
 
@@ -117,9 +117,9 @@ async function awardRoleReward(guild, member, roleId, level) {
     }
 
     await member.roles.add(role, `Level ${level} reward`);
-    logger.info(`🏅 Awarded role ${role.name} to ${member.user.tag} for reaching level ${level}`);
+    logger.info(`\u{1F3C5} Awarded role ${role.name} to ${member.user.tag} for reaching level ${level}`);
   } catch (error) {
-    logger.error(`❌ Failed to award role reward to ${member.user.id}:`, error);
+    logger.error(`\u274C Failed to award role reward to ${member.user.id}:`, error);
   }
 }
 
@@ -139,7 +139,7 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
 
     const permissions = levelUpChannel.permissionsFor(guild.members.me);
     if (!permissions || !permissions.has(['SendMessages', 'EmbedLinks'])) {
-      logger.warn(`⚠️ Missing permissions to send levelup message in ${levelUpChannel.id}`);
+      logger.warn(`\u26A0\uFE0F Missing permissions to send levelup message in ${levelUpChannel.id}`);
       return;
     }
 
@@ -162,58 +162,58 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
     const embed = new EmbedBuilder()
       .setColor('#f1c40f')
       .setDescription(
-        `🎉 **LEVEL UP!**\n` +
+        `\u{1F389} **LEVEL UP!**\n` +
         `${headlineLine}\n\n` +
         `**CONGRATULATIONS!**`,
       )
       .setThumbnail(avatarUrl)
       .addFields(
         {
-          name: '👤 Member',
+          name: '\u{1F464} Member',
           value: member.toString(),
           inline: true,
         },
         {
-          name: '⭐ Level',
+          name: '\u2B50 Level',
           value: `**${levelData.level}**`,
           inline: true,
         },
         {
-          name: '🏅 Role',
+          name: '\u{1F3C5} Role',
           value: rewardRoleText,
           inline: true,
         },
         {
-          name: '✨ XP Earned',
+          name: '\u2728 XP Earned',
           value: `+${xpEarned} XP`,
           inline: true,
         },
         {
-          name: '📊 Current XP',
+          name: '\u{1F4CA} Current XP',
           value: `**${levelData.xp} / ${xpNeeded} XP**`,
           inline: true,
         },
         {
-          name: '🎯 XP Source',
-          value: '💬 Chat',
+          name: '\u{1F3AF} XP Source',
+          value: '\u{1F4AC} Chat',
           inline: true,
         },
         {
-          name: '📈 Progress',
+          name: '\u{1F4C8} Progress',
           value: buildProgressBar(levelData.xp, xpNeeded, 10),
           inline: false,
         },
       )
       .setFooter({
-        text: `${guild.name} • Level System`,
+        text: `${guild.name} \u2022 Level System`,
         iconURL: guildIconUrl,
       })
       .setTimestamp();
 
     await levelUpChannel.send({ embeds: [embed] }).catch((error) => {
-      logger.error(`❌ Failed to send level up message in channel ${levelUpChannel.id}:`, error);
+      logger.error(`\u274C Failed to send level up message in channel ${levelUpChannel.id}:`, error);
     });
   } catch (error) {
-    logger.error('❌ Error sending level up announcement:', error);
+    logger.error('\u274C Error sending level up announcement:', error);
   }
 }
