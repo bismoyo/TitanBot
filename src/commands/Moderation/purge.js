@@ -1,13 +1,11 @@
-import { SlashCommandBuilder, PermissionFlagsBits, PermissionsBitField, ChannelType, MessageFlags } from 'discord.js';
-import { createEmbed, successEmbed } from '../../utils/embeds.js';
-import { logEvent } from '../../utils/moderation.js';
+import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
+import { successEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
-import { getColor } from '../../config/bot.js';
-
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
+
 export default {
-    data: new SlashCommandBuilder()
+  data: new SlashCommandBuilder()
     .setName("purge")
     .setDescription("Delete a specific amount of messages")
     .addIntegerOption((option) =>
@@ -16,7 +14,7 @@ export default {
         .setDescription("Number of messages (1-100)")
         .setRequired(true),
     )
-.setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
   category: "moderation",
   abuseProtection: { maxAttempts: 5, windowMs: 60_000 },
 
@@ -44,23 +42,6 @@ export default {
       const deleted = await channel.bulkDelete(fetched, true);
       const deletedCount = deleted.size;
 
-      await logEvent({
-        client,
-        guild: interaction.guild,
-        event: {
-          action: "Messages Purged",
-          target: `${channel} (${deletedCount} messages)`,
-          executor: `${interaction.user.tag} (${interaction.user.id})`,
-          reason: `Deleted ${deletedCount} messages`,
-          metadata: {
-            channelId: channel.id,
-            messageCount: deletedCount,
-            requestedAmount: amount,
-            moderatorId: interaction.user.id
-          }
-        }
-      });
-
       await InteractionHelper.safeEditReply(interaction, {
         embeds: [
           successEmbed(
@@ -72,7 +53,7 @@ export default {
       });
 
       setTimeout(() => {
-        interaction.deleteReply().catch(err => 
+        interaction.deleteReply().catch(err =>
           logger.debug('Failed to auto-delete purge response:', err)
         );
       }, 3000);
