@@ -8,7 +8,6 @@ import {
   ChannelSelectMenuBuilder,
   RoleSelectMenuBuilder,
   ChannelType,
-  ComponentType,
   PermissionsBitField,
   MessageFlags,
 } from 'discord.js';
@@ -48,11 +47,20 @@ function getOverwriteState(channel, roleId, flag) {
   return 'neutral';
 }
 
+function getSelectedPerms(permKeys) {
+  const keys = Array.isArray(permKeys) && permKeys.length > 0 ? permKeys : ['ManageChannels'];
+  const mapped = keys
+    .map((key) => PERM_OPTIONS.find((p) => p.key === key))
+    .filter(Boolean);
+  return mapped.length > 0 ? mapped : [PERM_OPTIONS[1]];
+}
+
 function buildEmbed(guild, state) {
   const targetChannel = state.channelId ? guild.channels.cache.get(state.channelId) : null;
-  const permMeta = PERM_OPTIONS.find((p) => p.key === state.permKey) || PERM_OPTIONS[0];
+  const selectedPerms = getSelectedPerms(state.permKeys);
   const modeMeta = STATE_META[state.mode] || STATE_META.deny;
 
+  const permSummary = selectedPerms.map((p) => `\`${p.label}\``).join(', ');
   const roleSummary = state.roleIds.length
     ? state.roleIds.map((id) => `<@&${id}>`).join(', ')
     : '`Belum ada role dipilih (bisa pilih banyak role sekaligus)`';
@@ -60,9 +68,14 @@ function buildEmbed(guild, state) {
   const currentStatesText = targetChannel && state.roleIds.length
     ? state.roleIds
         .map((roleId) => {
-          const cur = getOverwriteState(targetChannel, roleId, permMeta.flag);
-          const badge = cur === 'allow' ? '✅ Allow' : cur === 'deny' ? '❌ Deny' : '➖ Neutral';
-          return `• <@&${roleId}> → **${badge}**`;
+          const perPermSummary = selectedPerms
+            .map((perm) => {
+              const cur = getOverwriteState(targetChannel, roleId, perm.flag);
+              const badge = cur === 'allow' ? '✅ Allow' : cur === 'deny' ? '❌ Deny' : '➖ Neutral';
+              return `${perm.label}: **${badge}**`;
+            })
+            .join(' | ');
+          return `• <@&${roleId}> → ${perPermSummary}`;
         })
         .join('\n')
     : '`Pilih channel dan role untuk melihat status permission saat ini.`';
@@ -70,7 +83,7 @@ function buildEmbed(guild, state) {
   return new EmbedBuilder()
     .setTitle('🛡️ Channel Permission Bulk Dashboard')
     .setDescription(
-      `Atur permission channel untuk **satu atau beberapa role sekaligus** di **${guild.name}** tanpa mengedit satu per satu.\n` +
+      `Atur **satu atau beberapa permission sekaligus** untuk **satu atau beberapa role sekaligus** di **${guild.name}**.\n` +
       `Mendukung status **Allow (✓)**, **Neutral (/)** , dan **Deny (✗)** persis seperti menu Channel Permissions Discord.`,
     )
     .setColor(getColor('info'))
@@ -81,14 +94,14 @@ function buildEmbed(guild, state) {
         inline: true,
       },
       {
-        name: '2. Permission',
-        value: `\`${permMeta.label}\``,
+        name: '2. Aksi yang Akan Diterapkan',
+        value: `${modeMeta.emoji} **${modeMeta.label}**`,
         inline: true,
       },
       {
-        name: '3. Aksi yang Akan Diterapkan',
-        value: `${modeMeta.emoji} **${modeMeta.label}**`,
-        inline: true,
+        name: '3. Permission Terpilih (Multi-Select)',
+        value: permSummary,
+        inline: false,
       },
       {
         name: '4. Role Terpilih (Multi-Role)',
@@ -96,8 +109,8 @@ function buildEmbed(guild, state) {
         inline: false,
       },
       {
-        name: `Status \`${permMeta.label}\` Saat Ini`,
-        value: currentStatesText,
+        name: 'Status Permission Saat Ini',
+        value: currentStatesText.slice(0, 1024),
         inline: false,
       },
     )
@@ -106,7 +119,9 @@ function buildEmbed(guild, state) {
 }
 
 function buildRows(guildId, state) {
-  const readyToApply = Boolean(state.channelId && state.roleIds.length > 0);
+  const selectedPerms = getSelectedPerms(state.permKeys);
+  const selectedSet = new Set(selectedPerms.map((p) => p.key));
+  const readyToApply = Boolean(state.channelId && state.roleIds.length > 0 && selectedPerms.length > 0);
 
   return [
     new ActionRowBuilder().addComponents(
@@ -127,12 +142,14 @@ function buildRows(guildId, state) {
     new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`cperm_perm_${guildId}`)
-        .setPlaceholder('3. Pilih permission (View Channel, Manage Channel, dll.)...')
+        .setPlaceholder('3. Pilih 1 atau beberapa permission sekaligus...')
+        .setMinValues(1)
+        .setMaxValues(PERM_OPTIONS.length)
         .addOptions(
           PERM_OPTIONS.map((p) => ({
             label: p.label,
             value: p.key,
-            default: p.key === state.permKey,
+            default: selectedSet.has(p.key),
           })),
         ),
     ),
@@ -162,7 +179,7 @@ function buildRows(guildId, state) {
 export default {
   data: new SlashCommandBuilder()
     .setName('channelperms')
-    .setDescription('Atur permission channel untuk banyak role sekaligus (Allow / Neutral / Deny)'),
+    .setDescription('Atur banyak permission & banyak role channel sekaligus (Allow / Neutral / Deny)'),
   category: 'Core',
 
   async execute(interaction) {
@@ -181,7 +198,7 @@ export default {
     const state = {
       channelId: interaction.channelId || null,
       roleIds: [],
-      permKey: 'ManageChannels',
+      permKeys: ['ManageChannels'],
       mode: 'deny',
     };
 
@@ -226,7 +243,7 @@ export default {
       }
 
       if (comp.customId === `cperm_perm_${guildId}` && comp.isStringSelectMenu()) {
-        state.permKey = comp.values[0];
+        state.permKeys = [...new Set(comp.values)];
         await comp.deferUpdate().catch(() => {});
         await refresh();
         return;
@@ -265,14 +282,15 @@ export default {
           return;
         }
 
-        const permMeta = PERM_OPTIONS.find((p) => p.key === state.permKey) || PERM_OPTIONS[0];
+        const selectedPerms = getSelectedPerms(state.permKeys);
         const modeMeta = STATE_META[state.mode] || STATE_META.deny;
+        const permPatch = Object.fromEntries(selectedPerms.map((p) => [p.key, modeMeta.value]));
         const failed = [];
 
         for (const roleId of state.roleIds) {
           const ok = await channel.permissionOverwrites
-            .edit(roleId, { [state.permKey]: modeMeta.value }, {
-              reason: `Bulk permission update by ${interaction.user.tag} via /channelperms`,
+            .edit(roleId, permPatch, {
+              reason: `Bulk permission update (${selectedPerms.map((p) => p.label).join(', ')}) by ${interaction.user.tag} via /channelperms`,
             })
             .then(() => true)
             .catch(() => false);
@@ -281,8 +299,11 @@ export default {
 
         await refresh();
 
+        const permNamesText = selectedPerms.map((p) => `\`${p.label}\``).join(', ');
+        const roleMentionsText = state.roleIds.map((id) => `<@&${id}>`).join(', ');
+
         const summary = failed.length === 0
-          ? `✅ Berhasil menerapkan **${modeMeta.label}** untuk \`${permMeta.label}\` pada ${state.roleIds.map((id) => `<@&${id}>`).join(', ')} di <#${channel.id}>.`
+          ? `✅ Berhasil menerapkan **${modeMeta.label}** untuk ${permNamesText} pada ${roleMentionsText} di <#${channel.id}>.`
           : `⚠️ Sebagian gagal diterapkan (${failed.join(', ')}). Pastikan role bot berada di atas role target dan bot punya izin **Manage Roles**.`;
 
         await comp.followUp({
