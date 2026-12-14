@@ -192,75 +192,47 @@ function buildDashboardEmbed(config, guild, panelStatus = null, ticketStats = nu
     const transcriptChannel = config.ticketTranscriptChannelId ? `<#${config.ticketTranscriptChannelId}>` : '`Not set`';
 
     const openCategoryChannel = config.ticketCategoryId ? guild.channels.cache.get(config.ticketCategoryId) : null;
-    const openCategory = openCategoryChannel ? `**${openCategoryChannel.name}**` : '`Not set`';
+    const openCategory = openCategoryChannel ? openCategoryChannel.toString() : '`Not set`';
 
     const closedCategoryChannel = config.ticketClosedCategoryId ? guild.channels.cache.get(config.ticketClosedCategoryId) : null;
-    const closedCategory = closedCategoryChannel ? `**${closedCategoryChannel.name}**` : '`Not set`';
+    const closedCategory = closedCategoryChannel ? closedCategoryChannel.toString() : '`Not set`';
 
-    const rawMsg = config.ticketPanelMessage || 'Click one of the buttons below to create a support ticket.';
-    const panelMsg = rawMsg.length > 120 ? `${rawMsg.substring(0, 120)}…` : rawMsg;
+    const rawMsg = config.ticketPanelMessage || 'Click the button below to create a support ticket.';
+    const panelMsg = `\`${rawMsg.length > 60 ? rawMsg.substring(0, 60) + '…' : rawMsg}\``;
+    const btnLabel = `\`${config.ticketButtonLabel || 'Create Ticket'}\``;
 
-    const panelStatusValue = formatPanelStatusField(panelStatus);
-    const dmStatus = config.dmOnClose !== false ? '🟢 Enabled' : '🔴 Disabled';
-    const maxTickets = config.maxTicketsPerUser || 3;
+    let panelStatusValue = formatPanelStatusField(panelStatus);
 
-    const openTickets = ticketStats ? `**${ticketStats.openCount}**` : '`—`';
-    const avgCloseTime = ticketStats ? `**${formatCloseDuration(ticketStats.avgCloseTimeMs)}**` : '`—`';
+    const openTickets = ticketStats ? String(ticketStats.openCount) : '`—`';
+    const avgCloseTime = ticketStats ? formatCloseDuration(ticketStats.avgCloseTimeMs) : '`—`';
     const feedbackSummary = ticketStats?.feedbackCount
-        ? `⭐ **${ticketStats.avgRating}/5** (${ticketStats.feedbackCount} review${ticketStats.feedbackCount !== 1 ? 's' : ''})`
+        ? `${ticketStats.avgRating}/5 (${ticketStats.feedbackCount} rating${ticketStats.feedbackCount !== 1 ? 's' : ''})`
         : '`No ratings yet`';
 
-    const guildIcon = guild.iconURL({ extension: 'png', size: 128 }) || undefined;
-
     return new EmbedBuilder()
-        .setColor(getColor('info'))
-        .setAuthor({
-            name: `${guild.name} • Ticket Control Center`,
-            iconURL: guildIcon,
-        })
         .setTitle('🎫 Ticket System Dashboard')
-        .setThumbnail(guildIcon)
-        .setDescription(
-            `Kelola konfigurasi panel **Donation**, **Bug**, dan **Cheat** dari menu di bawah.\n` +
-            `> **Panel Status:** ${panelStatusValue}`
-        )
+        .setDescription(`Manage ticket system settings for **${guild.name}**.\nSelect an option below to modify a setting.`)
+        .setColor(getColor('info'))
         .addFields(
-            {
-                name: '📂 Channels & Categories',
-                value: [
-                    `**Panel Channel:** ${panelChannel}`,
-                    `**Open Category:** ${openCategory}`,
-                    `**Closed Category:** ${closedCategory}`,
-                    `**Ticket Logs:** ${ticketLogsChannel}`,
-                    `**Transcripts:** ${transcriptChannel}`,
-                ].join('\n'),
-                inline: true,
-            },
-            {
-                name: '⚙️ Access & Rules',
-                value: [
-                    `**Staff Role:** ${staffRole}`,
-                    `**Max / User:** \`${maxTickets} tickets\``,
-                    `**DM on Close:** ${dmStatus}`,
-                    `**Categories:** 💎 Donation • 🐛 Bug • 🚨 Cheat`,
-                ].join('\n'),
-                inline: true,
-            },
-            {
-                name: '📊 Live Statistics',
-                value: `**Open Tickets:** ${openTickets}  •  **Avg Close:** ${avgCloseTime}  •  **Rating:** ${feedbackSummary}`,
-                inline: false,
-            },
-            {
-                name: '📝 Active Panel Message',
-                value: `\`\`\`${panelMsg}\`\`\``,
-                inline: false,
-            },
+            { name: 'Panel Status', value: panelStatusValue, inline: false },
+            { name: 'Panel Channel', value: panelChannel, inline: true },
+            { name: 'Staff Role', value: staffRole, inline: true },
+            { name: '\u200B', value: '\u200B', inline: true },
+            { name: 'Open Tickets Category', value: openCategory, inline: true },
+            { name: 'Closed Tickets Category', value: closedCategory, inline: true },
+            { name: '\u200B', value: '\u200B', inline: true },
+            { name: 'Panel Message', value: panelMsg, inline: false },
+            { name: 'Button Label', value: btnLabel, inline: true },
+            { name: 'Max Tickets/User', value: String(config.maxTicketsPerUser || 3), inline: true },
+            { name: 'DM on Close', value: config.dmOnClose !== false ? 'Enabled' : 'Disabled', inline: true },
+            { name: 'Ticket Logs Channel', value: ticketLogsChannel, inline: true },
+            { name: 'Transcript Channel', value: transcriptChannel, inline: true },
+            { name: '\u200B', value: '\u200B', inline: true },
+            { name: 'Open Tickets', value: openTickets, inline: true },
+            { name: 'Avg Close Time', value: avgCloseTime, inline: true },
+            { name: 'Feedback Rating', value: feedbackSummary, inline: true },
         )
-        .setFooter({
-            text: 'Pilih menu di bawah untuk mengubah pengaturan • Timeout 10 menit',
-            iconURL: guildIcon,
-        })
+        .setFooter({ text: 'Select an option below • Dashboard closes after 10 minutes of inactivity' })
         .setTimestamp();
 }
 
