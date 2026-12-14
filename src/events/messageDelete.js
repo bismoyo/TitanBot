@@ -27,25 +27,6 @@ export default {
         if (reactionRoleData) {
           await deleteReactionRoleMessage(message.client, message.guild.id, message.id);
           logger.info(`Cleaned up reaction role database entry for manually deleted message ${message.id} in guild ${message.guild.id}`);
-
-          try {
-            await logEvent({
-              client: message.client,
-              guildId: message.guild.id,
-              eventType: EVENT_TYPES.REACTION_ROLE_DELETE,
-              data: {
-                title: 'Reaction Role Removed',
-                lines: [
-                  formatLogLine('Channel', message.channel ? `${message.channel.name} ${message.channel.toString()}` : 'Unknown'),
-                  formatLogLine('Message ID', `\`${message.id}\``),
-                  formatLogLine('Cleanup', 'Database entry removed automatically'),
-                ],
-                quoted: true,
-              }
-            });
-          } catch (logCleanupError) {
-            logger.warn('Failed to log reaction role cleanup after manual message deletion:', logCleanupError);
-          }
         }
       } catch (reactionRoleCleanupError) {
         logger.warn(`Failed to clean up reaction role data for deleted message ${message.id}:`, reactionRoleCleanupError);
