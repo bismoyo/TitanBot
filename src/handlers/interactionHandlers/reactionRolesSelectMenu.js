@@ -104,7 +104,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
         let existingLastSwitchAt = Number(await client.db?.get(cooldownKey).catch(() => 0)) || 0;
 
-        // Jika cooldown sebelumnya sudah lewat 24 jam, bersihkan nilai lama agar mulai fresh saat memilih role baru
+        // Bersihkan nilai lama jika cooldown 24 jam sebelumnya sudah berakhir
         if (existingLastSwitchAt > 0 && (Date.now() - existingLastSwitchAt) >= ROLE_SWITCH_COOLDOWN_MS) {
             existingLastSwitchAt = 0;
         }
@@ -197,7 +197,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             }
         }
 
-        // Hanya catat timestamp pertama kali saat belum ada cooldown aktif
+        // Catat timestamp mulai 24 jam hanya jika role baru didapat dan belum ada cooldown aktif
         if (newRoleAssigned && existingLastSwitchAt <= 0) {
             await client.db?.set(cooldownKey, Date.now()).catch(() => {});
         }
