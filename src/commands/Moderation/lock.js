@@ -1,87 +1,499 @@
-import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
-import { successEmbed } from '../../utils/embeds.js';
-import { logEvent } from '../../utils/moderation.js';
+import crypto from 'node:crypto';
+import {
+    SlashCommandBuilder,
+    PermissionFlagsBits,
+    EmbedBuilder,
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
+    ModalBuilder,
+    TextInputBuilder,
+    TextInputStyle,
+    MessageFlags,
+    ChannelType,
+} from 'discord.js';
+import { successEmbed, errorEmbed, infoEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
+import { startDashboardSession } from '../../utils/dashboardSession.js';
+import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
+import { getColor } from '../../config/bot.js';
 
-export default {
-    data: new SlashCommandBuilder()
-        .setName("lock")
-        .setDescription(
-            "Locks the current channel (prevents @everyone from sending messages).",
-        )
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
-    category: "moderation",
+const MOD_PANEL_COLOR = '#e67e22';
 
-    async execute(interaction, config, client) {
-        const deferSuccess = await InteractionHelper.safeDefer(interaction);
-        if (!deferSuccess) {
-            logger.warn(`Lock interaction defer failed`, {
-                userId: interaction.user.id,
-                guildId: interaction.guildId,
-                commandName: 'lock',
-            });
-            return;
-        }
+function createCaseId(prefix = 'CASE') {
+    return `${prefix}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
 
-        const channel = interaction.channel;
-        const everyoneRole = interaction.guild.roles.everyone;
+function getNotesKey(guildId, userId) {
+    return `mod_notes:${guildId}:${userId}`;
+}
 
+function getWarningsKey(guildId, userId) {
+    return `mod_warnings:${guildId}:${userId}`;
+}
+
+function getCasesKey(guildId) {
+    return `mod_cases:${guildId}`;
+}
+
+function isSupportedLockChannel(channel) {
+    return (
+        Boolean(channel) &&
+        (channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement)
+    );
+}
+
+function isChannelLockedForEveryone(guild, channel) {
+    const everyoneRole = guild?.roles?.everyone;
+    if (!isSupportedLockChannel(channel) || !everyoneRole) return false;
+    const perms = channel.permissionsFor(everyoneRole);
+    return perms?.has(PermissionFlagsBits.SendMessages) === false;
+}
+
+async function readArrayDb(client, key) {
+    if (!client?.db?.get) return [];
+    const raw = await client.db.get(key).catch(() => null);
+    if (Array.isArray(raw)) return raw;
+    if (typeof raw === 'string' && raw.trim()) {
         try {
-            if (
-                !channel ||
-                (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)
-            ) {
-                return await replyUserError(interaction, {
-                    type: ErrorTypes.UNKNOWN,
-                    message: 'This command can only be used in a server text or announcement channel.',
-                });
-            }
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+        } catch {
+            return [];
+        }
+    }
+    return [];
+}
 
-            const currentPermissions = channel.permissionsFor(everyoneRole);
-            if (currentPermissions?.has(PermissionFlagsBits.SendMessages) === false) {
-                return await replyUserError(interaction, {
-                    type: ErrorTypes.UNKNOWN,
-                    message: `${channel} is already locked.`,
-                });
-            }
+async function writeArrayDb(client, key, list) {
+    if (!client?.db?.set) return;
+    await client.db.set(key, list).catch((err) => {
+        logger.warn(`Failed to write DB key ${key}:`, err);
+    });
+}
 
-            await channel.permissionOverwrites.edit(
-                everyoneRole,
-                { SendMessages: false },
-                { reason: `Channel locked by ${interaction.user.tag}` },
-            );
+async function recordModCase(client, guildId, entry) {
+    const key = getCasesKey(guildId);
+    const cases = await readArrayDb(client, key);
+    cases.push({
+        caseId: entry.caseId || createCaseId('MOD'),
+        type: entry.type,
+        targetId: entry.targetId || '-',
+        targetTag: entry.targetTag || '-',
+        moderatorId: entry.moderatorId,
+        moderatorTag: entry.moderatorTag,
+        reason: entry.reason || 'No reason provided',
+        createdAt: Date.now(),
+    });
+    if (cases.length > 200) {
+        cases.splice(0, cases.length - 200);
+    }
+    await writeArrayDb(client, key, cases);
+}
 
-            await logEvent({
-                client,
-                guild: interaction.guild,
-                event: {
-                    action: "Channel Locked",
-                    target: channel.toString(),
-                    executor: `${interaction.user.tag} (${interaction.user.id})`,
-                    metadata: {
-                        channelId: channel.id,
-                        category: channel.parent?.name || 'None',
-                        moderatorId: interaction.user.id,
-                    },
-                },
-            });
+function parseUserIdsList(raw) {
+    return String(raw || '')
+        .split(/[\s,;\n]+/)
+        .map(s => s.trim())
+        .filter(id => /^\d{15,22}$/.test(id));
+}
 
-            await InteractionHelper.safeEditReply(interaction, {
+function buildModDashboardPayload(guild, channel, statusNote = null) {
+    const locked = isChannelLockedForEveryone(guild, channel);
+    const lockStatusLabel = locked ? '🟢 Lock: Enable (Terkunci)' : '⚪ Lock: Disable (Terbuka)';
+
+    const embed = new EmbedBuilder()
+        .setTitle('🛡️ Moderation Dashboard')
+        .setDescription(
+            `Panel kontrol moderasi full-button untuk **${guild.name}**.\n` +
+            `**Status Channel Ini:** ${lockStatusLabel}` +
+            (statusNote ? `\n**Aktivitas Terakhir:** ${statusNote}` : '')
+        )
+        .setColor(MOD_PANEL_COLOR)
+        .addFields(
+            { name: 'Baris 1 • Utama', value: '`Ban` • `Kick` • `DM` • `Purge`', inline: false },
+            { name: 'Baris 2 • Channel & Mute', value: '`Say` • `Lock Toggle` • `Untimeout`', inline: false },
+            { name: 'Baris 3 • Warn & Notes', value: '`Warn` • `Warnings` • `Note +` • `Note View`', inline: false },
+            { name: 'Baris 4 • Mass & Riwayat', value: '`Unban` • `Masskick` • `Massban` • `Cases`', inline: false },
+        )
+        .setFooter({ text: 'Dashboard aktif selama 10 menit' })
+        .setTimestamp();
+
+    const row1 = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`mod_btn_ban_${guild.id}`).setLabel('Ban').setEmoji('🔨').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`mod_btn_kick_${guild.id}`).setLabel('Kick').setEmoji('👢').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`mod_btn_dm_${guild.id}`).setLabel('DM').setEmoji('✉️').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`mod_btn_purge_${guild.id}`).setLabel('Purge').setEmoji('🧹').setStyle(ButtonStyle.Secondary),
+    );
+
+    const row2 = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`mod_btn_say_${guild.id}`).setLabel('Say').setEmoji('📢').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+            .setCustomId(`mod_btn_lock_toggle_${guild.id}`)
+            .setLabel(locked ? 'Lock: Enable' : 'Lock: Disable')
+            .setEmoji(locked ? '🔒' : '🔓')
+            .setStyle(locked ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`mod_btn_untimeout_${guild.id}`).setLabel('Untimeout').setEmoji('⏱️').setStyle(ButtonStyle.Secondary),
+    );
+
+    const row3 = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`mod_btn_warn_${guild.id}`).setLabel('Warn').setEmoji('⚠️').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`mod_btn_warnings_${guild.id}`).setLabel('Warnings').setEmoji('📋').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`mod_btn_note_add_${guild.id}`).setLabel('Note +').setEmoji('📝').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`mod_btn_note_view_${guild.id}`).setLabel('Note View').setEmoji('🗂️').setStyle(ButtonStyle.Secondary),
+    );
+
+    const row4 = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`mod_btn_unban_${guild.id}`).setLabel('Unban').setEmoji('♻️').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`mod_btn_masskick_${guild.id}`).setLabel('Masskick').setEmoji('🚨').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`mod_btn_massban_${guild.id}`).setLabel('Massban').setEmoji('⛔').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`mod_btn_cases_${guild.id}`).setLabel('Cases').setEmoji('📁').setStyle(ButtonStyle.Secondary),
+    );
+
+    return {
+        embeds: [embed],
+        components: [row1, row2, row3, row4],
+    };
+}
+
+async function refreshDashboard(rootInteraction, guild, channel, statusNote) {
+    const payload = buildModDashboardPayload(guild, channel, statusNote);
+    await InteractionHelper.safeEditReply(rootInteraction, {
+        ...payload,
+        flags: MessageFlags.Ephemeral,
+    });
+}
+
+async function runModal(btnInteraction, modalId, title, fields) {
+    const modal = new ModalBuilder()
+        .setCustomId(modalId)
+        .setTitle(title.slice(0, 45))
+        .addComponents(
+            ...fields.map(f =>
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId(f.id)
+                        .setLabel(f.label.slice(0, 45))
+                        .setStyle(f.style)
+                        .setValue(f.value || '')
+                        .setRequired(Boolean(f.required))
+                )
+            )
+        );
+
+    await btnInteraction.showModal(modal);
+    return btnInteraction.awaitModalSubmit({
+        filter: i => i.customId === modalId && i.user.id === btnInteraction.user.id,
+        time: 120_000,
+    }).catch(() => null);
+}
+
+async function handleButtonAction(btnInteraction, rootInteraction, guild, client) {
+    const id = btnInteraction.customId;
+
+    if (id === `mod_btn_lock_toggle_${guild.id}`) {
+        await btnInteraction.deferReply({ flags: MessageFlags.Ephemeral });
+
+        const channel = btnInteraction.channel;
+        const everyoneRole = guild.roles.everyone;
+        const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+
+        if (
+            !isSupportedLockChannel(channel) ||
+            !everyoneRole ||
+            !me?.permissions.has(PermissionFlagsBits.ManageChannels) ||
+            !channel.permissionsFor(me)?.has(PermissionFlagsBits.ManageChannels)
+        ) {
+            return btnInteraction.editReply({
                 embeds: [
-                    successEmbed(
-                        `🔒 **Channel Locked**`,
-                        `${channel} is now locked down. No one can speak here now.`,
+                    errorEmbed(
+                        'Permission / Channel Error',
+                        'Aksi ini membutuhkan text/announcement channel dan izin **Manage Channels** untuk bot.'
                     ),
                 ],
             });
-        } catch (error) {
-            logger.error('Lock command error:', error);
-            await replyUserError(interaction, {
-                type: ErrorTypes.PERMISSION,
-                message: "An unexpected error occurred while trying to lock the channel. Check my permissions (I need 'Manage Channels').",
+        }
+
+        const currentlyLocked = isChannelLockedForEveryone(guild, channel);
+        const nextLockState = !currentlyLocked; // true = enable lock, false = disable lock
+
+        try {
+            await channel.permissionOverwrites.edit(
+                everyoneRole,
+                { SendMessages: nextLockState ? false : null },
+                { reason: `Channel lock ${nextLockState ? 'enabled' : 'disabled'} by ${btnInteraction.user.tag}` }
+            );
+        } catch (err) {
+            logger.error(`ModDash LOCK TOGGLE failed in #${channel.name}:`, err);
+            return btnInteraction.editReply({
+                embeds: [
+                    errorEmbed(
+                        'Channel Lock Error',
+                        `Gagal mengubah status lock ${channel}: ${err.message}`
+                    ),
+                ],
             });
         }
-    },
-};
+
+        const caseId = createCaseId(nextLockState ? 'LOCK' : 'UNLOCK');
+        await recordModCase(client, guild.id, {
+            caseId,
+            type: nextLockState ? 'LOCK' : 'UNLOCK',
+            targetId: channel.id,
+            targetTag: `#${channel.name}`,
+            moderatorId: btnInteraction.user.id,
+            moderatorTag: btnInteraction.user.tag,
+            reason: `Toggle via dashboard (${nextLockState ? 'Lock: Enable' : 'Lock: Disable'})`,
+        });
+
+        await logEvent({
+            client,
+            guildId: guild.id,
+            eventType: EVENT_TYPES.CHANNEL_UPDATE || 'channelUpdate',
+            data: {
+                description: `${channel.toString()} lock ${nextLockState ? 'enabled' : 'disabled'} (${caseId}) by ${btnInteraction.user.tag}`,
+                userId: btnInteraction.user.id,
+                channelId: channel.id,
+                fields: [
+                    { name: 'Case ID', value: `\`${caseId}\``, inline: true },
+                    { name: 'Channel', value: `${channel}`, inline: true },
+                    { name: 'Status', value: nextLockState ? 'Lock: Enable' : 'Lock: Disable', inline: true },
+                ],
+            },
+        }).catch(() => {});
+
+        logger.info(`ModDash LOCK_TOGGLE [${caseId}] #${channel.name} -> ${nextLockState ? 'ENABLE' : 'DISABLE'} by ${btnInteraction.user.tag}`);
+
+        await btnInteraction.editReply({
+            embeds: [
+                successEmbed(
+                    nextLockState ? '🔒 **Channel Lock Enabled**' : '🔓 **Channel Lock Disabled**',
+                    `${channel} sekarang berstatus **${nextLockState ? 'Lock: Enable (Terkunci)' : 'Lock: Disable (Terbuka)'}**.`
+                ),
+            ],
+        });
+        await refreshDashboard(
+            rootInteraction,
+            guild,
+            channel,
+            `${nextLockState ? 'Lock: Enable' : 'Lock: Disable'} di <#${channel.id}> (\`${caseId}\`)`
+        );
+        return;
+    }
+
+    if (id === `mod_btn_cases_${guild.id}`) {
+        await btnInteraction.deferReply({ flags: MessageFlags.Ephemeral });
+        const cases = await readArrayDb(client, getCasesKey(guild.id));
+        const recent = cases.slice(-10).reverse();
+        if (recent.length === 0) {
+            return btnInteraction.editReply({ embeds: [infoEmbed('Moderation Cases', 'Belum ada case moderasi tercatat.')] });
+        }
+        const lines = recent.map(c => {
+            const targetDisplay = c.targetTag?.startsWith('#') ? `<#${c.targetId}>` : `<@${c.targetId}>`;
+            return `• \`${c.caseId}\` **[${c.type}]** ${targetDisplay} — ${c.reason}`;
+        });
+        await btnInteraction.editReply({ embeds: [infoEmbed('10 Case Moderasi Terakhir', lines.join('\n').slice(0, 3900))] });
+        return;
+    }
+
+    if (id === `mod_btn_ban_${guild.id}`) {
+        const submitted = await runModal(btnInteraction, 'mod_m_ban', 'Ban Member', [
+            { id: 'target_id', label: 'Target User ID', style: TextInputStyle.Short, required: true },
+            { id: 'reason', label: 'Alasan Ban', style: TextInputStyle.Paragraph, required: false },
+            { id: 'delete_days', label: 'Hapus Pesan (0 - 7 hari)', style: TextInputStyle.Short, value: '0', required: false },
+        ]);
+        if (!submitted) return;
+        await submitted.deferReply({ flags: MessageFlags.Ephemeral });
+
+        const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+        if (!me?.permissions.has(PermissionFlagsBits.BanMembers)) {
+            return submitted.editReply({ embeds: [errorEmbed('Izin Kurang', 'Bot tidak memiliki izin **Ban Members**.')] });
+        }
+        const targetId = submitted.fields.getTextInputValue('target_id').trim();
+        const reason = (submitted.fields.getTextInputValue('reason') || 'No reason provided').trim();
+        const rawDays = parseInt(submitted.fields.getTextInputValue('delete_days') || '0', 10);
+        const deleteDays = Number.isFinite(rawDays) ? Math.min(7, Math.max(0, rawDays)) : 0;
+
+        if (!/^\d{15,22}$/.test(targetId) || targetId === submitted.user.id || targetId === client.user.id || targetId === guild.ownerId) {
+            return submitted.editReply({ embeds: [errorEmbed('Target Tidak Valid', 'User ID tidak valid atau dilindungi.')] });
+        }
+        const targetMember = await guild.members.fetch(targetId).catch(() => null);
+        if (targetMember && (!targetMember.bannable || targetMember.roles.highest.position >= me.roles.highest.position)) {
+            return submitted.editReply({ embeds: [errorEmbed('Hierarki Role', 'Role target lebih tinggi atau sejajar dengan role bot.')] });
+        }
+        const targetUser = await client.users.fetch(targetId).catch(() => null);
+        if (targetUser) {
+            await targetUser.send({ embeds: [new EmbedBuilder().setTitle(`🔨 Kamu Di-Ban dari ${guild.name}`).setDescription(`**Alasan:** ${reason}`).setColor(getColor('error') || '#e74c3c').setTimestamp()] }).catch(() => {});
+        }
+        await guild.members.ban(targetId, { reason: `[${submitted.user.tag}] ${reason}`, deleteMessageSeconds: deleteDays * 86400 });
+        const caseId = createCaseId('BAN');
+        const tagText = targetUser?.tag || targetId;
+        await recordModCase(client, guild.id, { caseId, type: 'BAN', targetId, targetTag: tagText, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
+        await logEvent({
+            client, guildId: guild.id, eventType: EVENT_TYPES.MODERATION_BAN || 'memberBan',
+            data: { description: `${tagText} banned (${caseId}) by ${submitted.user.tag}`, userId: targetId, channelId: submitted.channelId, fields: [{ name: 'Case ID', value: `\`${caseId}\``, inline: true }, { name: 'Reason', value: reason, inline: false }] },
+        }).catch(() => {});
+        logger.info(`ModDash BAN [${caseId}]: ${tagText} by ${submitted.user.tag}`);
+        await submitted.editReply({ embeds: [successEmbed('Ban Berhasil', `✅ **${tagText}** (\`${caseId}\`) telah di-ban.`)] });
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Ban **${tagText}** (\`${caseId}\`)`);
+        return;
+    }
+
+    if (id === `mod_btn_kick_${guild.id}`) {
+        const submitted = await runModal(btnInteraction, 'mod_m_kick', 'Kick Member', [
+            { id: 'target_id', label: 'Target User ID', style: TextInputStyle.Short, required: true },
+            { id: 'reason', label: 'Alasan Kick', style: TextInputStyle.Paragraph, required: false },
+        ]);
+        if (!submitted) return;
+        await submitted.deferReply({ flags: MessageFlags.Ephemeral });
+
+        const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+        if (!me?.permissions.has(PermissionFlagsBits.KickMembers)) {
+            return submitted.editReply({ embeds: [errorEmbed('Izin Kurang', 'Bot tidak memiliki izin **Kick Members**.')] });
+        }
+        const targetId = submitted.fields.getTextInputValue('target_id').trim();
+        const reason = (submitted.fields.getTextInputValue('reason') || 'No reason provided').trim();
+        const member = await guild.members.fetch(targetId).catch(() => null);
+        if (!member || !member.kickable || member.roles.highest.position >= me.roles.highest.position) {
+            return submitted.editReply({ embeds: [errorEmbed('Gagal Kick', 'Member tidak ditemukan atau tidak bisa di-kick.')] });
+        }
+        await member.send({ embeds: [new EmbedBuilder().setTitle(`👢 Kamu Di-Kick dari ${guild.name}`).setDescription(`**Alasan:** ${reason}`).setColor(MOD_PANEL_COLOR).setTimestamp()] }).catch(() => {});
+        await member.kick(`[${submitted.user.tag}] ${reason}`);
+        const caseId = createCaseId('KICK');
+        await recordModCase(client, guild.id, { caseId, type: 'KICK', targetId, targetTag: member.user.tag, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
+        logger.info(`ModDash KICK [${caseId}]: ${member.user.tag} by ${submitted.user.tag}`);
+        await submitted.editReply({ embeds: [successEmbed('Kick Berhasil', `✅ **${member.user.tag}** (\`${caseId}\`) telah di-kick.`)] });
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Kick **${member.user.tag}**`);
+        return;
+    }
+
+    if (id === `mod_btn_dm_${guild.id}`) {
+        const submitted = await runModal(btnInteraction, 'mod_m_dm', 'Kirim DM ke User', [
+            { id: 'target_id', label: 'Target User ID', style: TextInputStyle.Short, required: true },
+            { id: 'msg', label: 'Isi Pesan DM', style: TextInputStyle.Paragraph, required: true },
+        ]);
+        if (!submitted) return;
+        await submitted.deferReply({ flags: MessageFlags.Ephemeral });
+
+        const targetId = submitted.fields.getTextInputValue('target_id').trim();
+        const msg = submitted.fields.getTextInputValue('msg').trim();
+        const user = await client.users.fetch(targetId).catch(() => null);
+        if (!user) return submitted.editReply({ embeds: [errorEmbed('Tidak Ditemukan', 'User tidak ditemukan.')] });
+
+        await user.send({ embeds: [new EmbedBuilder().setTitle(`✉️ Pesan dari Staff ${guild.name}`).setDescription(msg).setColor(getColor('info') || '#3498db').setTimestamp()] })
+            .then(async () => {
+                logger.info(`ModDash DM to ${user.tag} by ${submitted.user.tag}`);
+                await submitted.editReply({ embeds: [successEmbed('DM Terkirim', `✅ DM terkirim ke **${user.tag}**.`)] });
+                await refreshDashboard(rootInteraction, guild, submitted.channel, `DM ke **${user.tag}**`);
+            })
+            .catch(async () => {
+                await submitted.editReply({ embeds: [errorEmbed('DM Gagal', `DM ke **${user.tag}** gagal dikirim.`)] });
+            });
+        return;
+    }
+
+    if (id === `mod_btn_purge_${guild.id}`) {
+        const submitted = await runModal(btnInteraction, 'mod_m_purge', 'Purge Pesan Channel', [
+            { id: 'amount', label: 'Jumlah Pesan (1 - 100)', style: TextInputStyle.Short, value: '10', required: true },
+            { id: 'filter_id', label: 'Filter User ID (Opsional)', style: TextInputStyle.Short, required: false },
+        ]);
+        if (!submitted) return;
+        await submitted.deferReply({ flags: MessageFlags.Ephemeral });
+
+        const channel = submitted.channel;
+        const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+        if (!channel?.bulkDelete || !me?.permissions.has(PermissionFlagsBits.ManageMessages)) {
+            return submitted.editReply({ embeds: [errorEmbed('Izin / Channel Error', 'Bot butuh izin **Manage Messages**.')] });
+        }
+        const amount = parseInt(submitted.fields.getTextInputValue('amount').trim(), 10);
+        const filterId = submitted.fields.getTextInputValue('filter_id').trim();
+        if (!Number.isFinite(amount) || amount < 1 || amount > 100) {
+            return submitted.editReply({ embeds: [errorEmbed('Jumlah Tidak Valid', 'Masukkan angka 1 sampai 100.')] });
+        }
+        const fetched = await channel.messages.fetch({ limit: amount });
+        const filtered = filterId ? fetched.filter(m => m.author?.id === filterId) : fetched;
+        const deleted = await channel.bulkDelete(filtered, true);
+        logger.info(`ModDash PURGE: ${deleted.size} in #${channel.name} by ${submitted.user.tag}`);
+        await submitted.editReply({ embeds: [successEmbed('Purge Selesai', `✅ Menghapus **${deleted.size}** pesan di <#${channel.id}>.`)] });
+        await refreshDashboard(rootInteraction, guild, channel, `Purge **${deleted.size}** pesan`);
+        return;
+    }
+
+    if (id === `mod_btn_say_${guild.id}`) {
+        const submitted = await runModal(btnInteraction, 'mod_m_say', 'Kirim Pesan (Say)', [
+            { id: 'text', label: 'Isi Pesan', style: TextInputStyle.Paragraph, required: true },
+        ]);
+        if (!submitted) return;
+        await submitted.deferReply({ flags: MessageFlags.Ephemeral });
+        const text = submitted.fields.getTextInputValue('text').trim();
+        if (!submitted.channel?.send) return submitted.editReply({ embeds: [errorEmbed('Channel Error', 'Tidak bisa mengirim pesan di channel ini.')] });
+        await submitted.channel.send({ content: text });
+        logger.info(`ModDash SAY in #${submitted.channel.name} by ${submitted.user.tag}`);
+        await submitted.editReply({ embeds: [successEmbed('Terkirim', `✅ Pesan dikirim ke <#${submitted.channelId}>.`)] });
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Say di <#${submitted.channelId}>`);
+        return;
+    }
+
+    if (id === `mod_btn_untimeout_${guild.id}`) {
+        const submitted = await runModal(btnInteraction, 'mod_m_untimeout', 'Untimeout Member', [
+            { id: 'target_id', label: 'Target User ID', style: TextInputStyle.Short, required: true },
+            { id: 'reason', label: 'Alasan', style: TextInputStyle.Short, required: false },
+        ]);
+        if (!submitted) return;
+        await submitted.deferReply({ flags: MessageFlags.Ephemeral });
+        const targetId = submitted.fields.getTextInputValue('target_id').trim();
+        const reason = (submitted.fields.getTextInputValue('reason') || 'Untimeout via dashboard').trim();
+        const member = await guild.members.fetch(targetId).catch(() => null);
+        if (!member) return submitted.editReply({ embeds: [errorEmbed('Tidak Ditemukan', 'Member tidak ditemukan.')] });
+        await member.timeout(null, `[${submitted.user.tag}] ${reason}`);
+        const caseId = createCaseId('UNTIMEOUT');
+        await recordModCase(client, guild.id, { caseId, type: 'UNTIMEOUT', targetId, targetTag: member.user.tag, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
+        await submitted.editReply({ embeds: [successEmbed('Untimeout Berhasil', `✅ Timeout **${member.user.tag}** dicabut.`)] });
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Untimeout **${member.user.tag}**`);
+        return;
+    }
+
+    if (id === `mod_btn_warn_${guild.id}`) {
+        const submitted = await runModal(btnInteraction, 'mod_m_warn', 'Warn Member', [
+            { id: 'target_id', label: 'Target User ID', style: TextInputStyle.Short, required: true },
+            { id: 'reason', label: 'Alasan Warning', style: TextInputStyle.Paragraph, required: true },
+        ]);
+        if (!submitted) return;
+        await submitted.deferReply({ flags: MessageFlags.Ephemeral });
+        const targetId = submitted.fields.getTextInputValue('target_id').trim();
+        const reason = submitted.fields.getTextInputValue('reason').trim();
+        if (!/^\d{15,22}$/.test(targetId)) return submitted.editReply({ embeds: [errorEmbed('ID Tidak Valid', 'Masukkan User ID yang valid.')] });
+        const list = await readArrayDb(client, getWarningsKey(guild.id, targetId));
+        const warnId = createCaseId('WARN');
+        list.push({ id: warnId, reason, moderator: submitted.user.tag, at: Date.now() });
+        await writeArrayDb(client, getWarningsKey(guild.id, targetId), list);
+        await recordModCase(client, guild.id, { caseId: warnId, type: 'WARN', targetId, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
+        await submitted.editReply({ embeds: [successEmbed('Warn Tercatat', `✅ Warning \`${warnId}\` ditambahkan (Total: **${list.length}**).`)] });
+        await refreshDashboard(rootInteraction, guild, submitted.channel, `Warn \`${targetId}\``);
+        return;
+    }
+
+    if (id === `mod_btn_warnings_${guild.id}`) {
+        const submitted = await runModal(btnInteraction, 'mod_m_warnings', 'Lihat Warnings', [
+            { id: 'target_id', label: 'Target User ID', style: TextInputStyle.Short, required: true },
+        ]);
+        if (!submitted) return;
+        await submitted.deferReply({ flags: MessageFlags.Ephemeral });
+        const targetId = submitted.fields.getTextInputValue('target_id').trim();
+        const list = await readArrayDb(client, getWarningsKey(guild.id, targetId));
+        if (!list.length) return submitted.editReply({ embeds: [infoEmbed('Warnings', `Tidak ada warning untuk \`${targetId}\`.`)] });
+        const lines = list.map((w, i) => `${i + 1}. \`${w.id}\` — ${w.reason} *(oleh ${w.moderator})*`);
+        await submitted.editReply({ embeds: [infoEmbed(`Warnings ${targetId} (${list.length})`, lines.join('\n').slice(0, 3900))] });
+        return;
+    }
+
+    if (id === `mod_btn_note_add_${guild.id}`) {
+        const submitted = await runModal(btnInteraction, 'mod_m_note_add', 'Tambah Usernote', [
+            { id: 'target_id', label: 'Target User ID', style: TextInputStyle.Short, required: true },
+            { id: 'note', label: 'Catatan Internal', style: TextInputStyle.Paragraph, required: true },
+        ]);
+        if (!submitted) return;
+        await submitted.deferReply({ flags: MessageFlags.Ephemeral });
+        const targetId = submitted.fields.getTextInputValue('target_id').trim();
+        const note = submitted
