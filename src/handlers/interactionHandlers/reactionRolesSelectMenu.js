@@ -160,7 +160,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
 
         await interaction.editReply({ embeds: [responseEmbed] });
 
-        if (addedRoles.length > 0 || removedRoles.length > 0) {
+        if (addedRoles.length > 0 && removedRoles.length === 0) {
             try {
                 await logEvent({
                     client,
@@ -176,16 +176,11 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                                 value: `${member.user.tag} (${member.user.id})`,
                                 inline: false
                             },
-                            ...(addedRoles.length > 0 ? [{
+                            {
                                 name: '✅ Roles Added',
                                 value: addedRoles.join(', '),
                                 inline: false
-                            }] : []),
-                            ...(removedRoles.length > 0 ? [{
-                                name: '❌ Roles Removed',
-                                value: removedRoles.join(', '),
-                                inline: false
-                            }] : [])
+                            }
                         ]
                     }
                 });
