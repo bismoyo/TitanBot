@@ -247,22 +247,6 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
             reason: `Toggle via dashboard (${nextLockState ? 'Lock: Enable' : 'Lock: Disable'})`,
         });
 
-        await logEvent({
-            client,
-            guildId: guild.id,
-            eventType: EVENT_TYPES.CHANNEL_UPDATE || 'channelUpdate',
-            data: {
-                description: `${channel.toString()} lock ${nextLockState ? 'enabled' : 'disabled'} (${caseId}) by ${btnInteraction.user.tag}`,
-                userId: btnInteraction.user.id,
-                channelId: channel.id,
-                fields: [
-                    { name: 'Case ID', value: `\`${caseId}\``, inline: true },
-                    { name: 'Channel', value: `${channel}`, inline: true },
-                    { name: 'Status', value: nextLockState ? 'Lock: Enable' : 'Lock: Disable', inline: true },
-                ],
-            },
-        }).catch(() => {});
-
         logger.info(`ModDash LOCK_TOGGLE [${caseId}] #${channel.name} -> ${nextLockState ? 'ENABLE' : 'DISABLE'} by ${btnInteraction.user.tag}`);
 
         await btnInteraction.editReply({
