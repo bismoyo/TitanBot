@@ -7,21 +7,9 @@ import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
 import { getReactionRoleMessage } from '../../services/reactionRoleService.js';
 
 const ROLE_SWITCH_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 jam
-// Opsional: isi Role ID jika ingin mencocokkan ID langsung (misal ['111...', '222...', '333...'])
-const FACTION_ROLE_IDS = [];
-const FACTION_ROLE_KEYWORDS = ['accretia', 'cora', 'bellato'];
 
 function getRoleCooldownKey(guildId, userId) {
     return `rr_cooldown:${guildId}:${userId}`;
-}
-
-function isFactionRole(role) {
-    if (!role) return false;
-    if (FACTION_ROLE_IDS.length > 0 && FACTION_ROLE_IDS.includes(role.id)) {
-        return true;
-    }
-    const lowerName = String(role.name || '').toLowerCase();
-    return FACTION_ROLE_KEYWORDS.some(keyword => lowerName.includes(keyword));
 }
 
 function formatUtcTimestamp(ms) {
@@ -39,16 +27,19 @@ function formatHoursAndMinutes(remainingMs) {
     return `${hourPart} and ${minutePart}`;
 }
 
-function buildFactionCooldownMessage(currentRoleName, targetRoleNames, unlockAtMs) {
+function buildRoleCooldownMessage(currentRoleNames, targetRoleNames, unlockAtMs) {
     const remainingMs = Math.max(0, unlockAtMs - Date.now());
+    const currentText = currentRoleNames.length > 0
+        ? `**${currentRoleNames.join(', ')}**`
+        : 'your current role';
     const targetText = targetRoleNames.length > 0
         ? `**${targetRoleNames.join(', ')}**`
-        : 'another faction role';
+        : 'another role';
 
     return [
-        '🎭 **Faction Role Cooldown Active**',
-        `You have been assigned the **${currentRoleName}** role.`,
-        `Since you currently hold the **${currentRoleName}** role, you cannot switch to ${targetText} yet.`,
+        '🎭 **Role Switch Cooldown Active**',
+        `You currently hold the ${currentText} role.`,
+        `Since you currently hold ${currentText}, you cannot switch to ${targetText} yet.`,
         `You can switch roles again at **${formatUtcTimestamp(unlockAtMs)}** (**${formatHoursAndMinutes(remainingMs)}** remaining).`,
     ].join('\n');
 }
@@ -106,18 +97,17 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             ? reactionRoleData.roles
             : (typeof reactionRoleData.roles === 'object' ? Object.values(reactionRoleData.roles) : []);
 
-        const factionRoles = availableRoleIds
+        const heldPanelRoles = availableRoleIds
             .map(id => interaction.guild.roles.cache.get(id))
-            .filter(role => isFactionRole(role));
+            .filter(role => role && member.roles.cache.has(role.id));
 
-        const heldFactionRoles = factionRoles.filter(role => member.roles.cache.has(role.id));
-        const isLeavingOrSwitchingFaction = heldFactionRoles.some(
+        const isLeavingOrSwitchingRole = heldPanelRoles.some(
             role => !selectedRoleIds.includes(role.id)
         );
 
         const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
 
-        if (isLeavingOrSwitchingFaction) {
+        if (isLeavingOrSwitchingRole) {
             let lastSwitchAt = Number(await client.db?.get(cooldownKey).catch(() => 0)) || 0;
             if (lastSwitchAt <= 0) {
                 lastSwitchAt = Date.now();
@@ -127,12 +117,12 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             const elapsed = Date.now() - lastSwitchAt;
             if (elapsed < ROLE_SWITCH_COOLDOWN_MS) {
                 const unlockAtMs = lastSwitchAt + ROLE_SWITCH_COOLDOWN_MS;
-                const currentRoleName = heldFactionRoles.map(r => r.name).join(', ');
+                const currentRoleNames = heldPanelRoles.map(r => r.name);
                 const targetRoleNames = selectedRoleIds
                     .map(id => interaction.guild.roles.cache.get(id)?.name)
                     .filter(Boolean);
 
-                const noticeText = buildFactionCooldownMessage(currentRoleName, targetRoleNames, unlockAtMs);
+                const noticeText = buildRoleCooldownMessage(currentRoleNames, targetRoleNames, unlockAtMs);
                 return interaction.editReply({
                     content: noticeText,
                     embeds: [],
@@ -143,7 +133,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         const addedRoles = [];
         const removedRoles = [];
         const skippedRoles = [];
-        let factionNewlyAssigned = false;
+        let newRoleAssigned = false;
 
         for (const roleId of selectedRoleIds) {
             if (!availableRoleIds.includes(roleId)) continue;
@@ -174,9 +164,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                 try {
                     await member.roles.add(role);
                     addedRoles.push(role.name);
-                    if (isFactionRole(role)) {
-                        factionNewlyAssigned = true;
-                    }
+                    newRoleAssigned = true;
                 } catch (roleError) {
                     logger.error(`Failed to add role ${role.name} to ${member.user.tag}:`, roleError);
                     skippedRoles.push(role.name);
@@ -200,7 +188,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             }
         }
 
-        if (factionNewlyAssigned) {
+        if (newRoleAssigned) {
             await client.db?.set(cooldownKey, Date.now()).catch(() => {});
         }
 
