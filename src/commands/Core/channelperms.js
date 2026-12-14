@@ -15,11 +15,6 @@ import { getColor } from '../../config/bot.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { logger } from '../../utils/logger.js';
 
-const RAW_CREATE_POLLS_BIT = 1n << 49n;
-const NATIVE_CREATE_POLLS = PermissionsBitField.Flags.CreatePolls;
-const CREATE_POLLS_FLAG = NATIVE_CREATE_POLLS ?? RAW_CREATE_POLLS_BIT;
-const IS_CREATE_POLLS_RAW_BIT = !NATIVE_CREATE_POLLS;
-
 const RAW_GROUP_1 = [
   { key: 'ViewChannel', label: 'View Channel', flag: PermissionsBitField.Flags.ViewChannel },
   { key: 'ManageChannels', label: 'Manage Channel', flag: PermissionsBitField.Flags.ManageChannels },
@@ -46,7 +41,6 @@ const RAW_GROUP_2 = [
   { key: 'ReadMessageHistory', label: 'Read Message History', flag: PermissionsBitField.Flags.ReadMessageHistory },
   { key: 'SendTTSMessages', label: 'Send Text-to-Speech Messages', flag: PermissionsBitField.Flags.SendTTSMessages },
   { key: 'SendVoiceMessages', label: 'Send Voice Messages', flag: PermissionsBitField.Flags.SendVoiceMessages },
-  { key: 'CreatePolls', label: 'Create Polls', flag: CREATE_POLLS_FLAG, rawBit: IS_CREATE_POLLS_RAW_BIT },
   { key: 'UseApplicationCommands', label: 'Use Application Commands', flag: PermissionsBitField.Flags.UseApplicationCommands },
   { key: 'UseEmbeddedActivities', label: 'Use Activities', flag: PermissionsBitField.Flags.UseEmbeddedActivities },
   { key: 'UseExternalApps', label: 'Use External Apps', flag: PermissionsBitField.Flags.UseExternalApps },
@@ -108,43 +102,8 @@ function getSelectedPerms(permKeys) {
 }
 
 async function applyRoleOverwrite(targetChannel, roleId, selectedPerms, modeValue, reason) {
-  const nativePerms = selectedPerms.filter((p) => !p.rawBit && PermissionsBitField.Flags[p.key] !== undefined);
-  const rawBitPerms = selectedPerms.filter((p) => p.rawBit || PermissionsBitField.Flags[p.key] === undefined);
-
-  if (nativePerms.length > 0) {
-    const permPatch = Object.fromEntries(nativePerms.map((p) => [p.key, modeValue]));
-    await targetChannel.permissionOverwrites.edit(roleId, permPatch, { reason });
-  }
-
-  if (rawBitPerms.length > 0) {
-    const combinedBit = rawBitPerms.reduce(
-      (acc, p) => acc | BigInt(PermissionsBitField.resolve(p.flag)),
-      0n,
-    );
-    const fetchedOverwrite = await targetChannel.permissionOverwrites.fetch(roleId).catch(() => null)
-      || targetChannel.permissionOverwrites.cache.get(roleId);
-
-    let allowBit = BigInt(fetchedOverwrite?.allow?.bitfield ?? 0n);
-    let denyBit = BigInt(fetchedOverwrite?.deny?.bitfield ?? 0n);
-
-    allowBit &= ~combinedBit;
-    denyBit &= ~combinedBit;
-
-    if (modeValue === true) {
-      allowBit |= combinedBit;
-    } else if (modeValue === false) {
-      denyBit |= combinedBit;
-    }
-
-    await targetChannel.permissionOverwrites.edit(
-      roleId,
-      {
-        allow: allowBit,
-        deny: denyBit,
-      },
-      { reason },
-    );
-  }
+  const permPatch = Object.fromEntries(selectedPerms.map((p) => [p.key, modeValue]));
+  await targetChannel.permissionOverwrites.edit(roleId, permPatch, { reason });
 }
 
 function buildEmbed(guild, state) {
@@ -261,7 +220,7 @@ function buildRows(guildId, state) {
     new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`cperm_perm2_${guildId}`)
-        .setPlaceholder('3B. Pilih permission (Messages, Polls, Threads, Apps)...')
+        .setPlaceholder('3B. Pilih permission (Messages, Threads, Apps)...')
         .setMinValues(1)
         .setMaxValues(Math.max(1, PERM_OPTIONS_GROUP_2.length))
         .addOptions(
