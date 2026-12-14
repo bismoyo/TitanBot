@@ -1,7 +1,6 @@
 // xpSystem.js
 
 import { EmbedBuilder } from 'discord.js';
-import { getColor } from '../../config/bot.js';
 import { logger } from '../../utils/logger.js';
 import { getLevelingConfig, getXpForLevel, getUserLevelData, saveUserLevelData } from './leveling.js';
 import { Mutex } from '../../utils/mutex.js';
@@ -13,7 +12,8 @@ function buildProgressBar(current, needed, length = 10) {
   const filled = Math.round(ratio * length);
   const empty = Math.max(0, length - filled);
   const percent = Math.floor(ratio * 100);
-  return `${'▓'.repeat(filled)}${'░'.repeat(empty)} **${percent}%**`;
+  const bar = `${'▒'.repeat(filled)}${'░'.repeat(empty)}`;
+  return `${bar} **${percent}%**`;
 }
 
 function resolveRewardRoleText(guild, member, roleRewards, currentLevel) {
@@ -149,8 +149,10 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
     const avatarUrl = member.user.displayAvatarURL({ size: 256, extension: 'png' });
     const guildIconUrl = guild.iconURL({ size: 128, extension: 'png' }) || undefined;
 
-    const customHeadline = config.levelUpMessage
-      ? config.levelUpMessage
+    const rawCustom = (config.levelUpMessage || '').trim();
+    const hasCustomPlaceholders = rawCustom.includes('{user}') || rawCustom.includes('{level}');
+    const headlineLine = hasCustomPlaceholders
+      ? rawCustom
           .replace(/{user}/g, member.toString())
           .replace(/{level}/g, String(levelData.level))
           .replace(/{xp}/g, String(levelData.xp))
@@ -158,10 +160,10 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
       : `${member.toString()} reached Level ${levelData.level}!`;
 
     const embed = new EmbedBuilder()
-      .setColor(getColor('info'))
+      .setColor('#f1c40f')
       .setDescription(
         `🎉 **LEVEL UP!**\n` +
-        `${customHeadline}\n\n` +
+        `${headlineLine}\n\n` +
         `**CONGRATULATIONS!**`,
       )
       .setThumbnail(avatarUrl)
@@ -192,8 +194,8 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
           inline: true,
         },
         {
-          name: '💬 XP Source',
-          value: 'Chat',
+          name: '🎯 XP Source',
+          value: '💬 Chat',
           inline: true,
         },
         {
