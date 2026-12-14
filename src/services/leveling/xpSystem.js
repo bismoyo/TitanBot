@@ -6,13 +6,29 @@ import { getLevelingConfig, getXpForLevel, getUserLevelData, saveUserLevelData }
 import { Mutex } from '../../utils/mutex.js';
 import { wrapServiceBoundary } from '../../utils/errorHandler.js';
 
+// Ganti <:nama:id> di bawah ini sesuai custom emoji di server Discord kamu
+const CUSTOM_EMOJIS = {
+  levelUp: '<:levelup:123456789012345678>',
+  congrats: '<:congrats:123456789012345678>',
+  member: '<:member:123456789012345678>',
+  level: '<:level:123456789012345678>',
+  role: '<:role:123456789012345678>',
+  xpEarned: '<:xpearned:123456789012345678>',
+  currentXp: '<:currentxp:123456789012345678>',
+  xpSource: '<:xpsource:123456789012345678>',
+  chat: '<:chat:123456789012345678>',
+  progress: '<:progress:123456789012345678>',
+  barFill: '<:barfill:123456789012345678>',
+  barEmpty: '<:barempty:123456789012345678>',
+};
+
 function buildProgressBar(current, needed, length = 10) {
   const safeNeeded = Math.max(1, Number(needed) || 1);
   const ratio = Math.max(0, Math.min(1, (Number(current) || 0) / safeNeeded));
   const filled = Math.round(ratio * length);
   const empty = Math.max(0, length - filled);
   const percent = Math.floor(ratio * 100);
-  const bar = `${'\u2591'.repeat(filled)}${'\u2591'.repeat(empty)}`;
+  const bar = `${CUSTOM_EMOJIS.barFill.repeat(filled)}${CUSTOM_EMOJIS.barEmpty.repeat(empty)}`;
   return `${bar} **${percent}%**`;
 }
 
@@ -73,7 +89,7 @@ export const addXp = wrapServiceBoundary(async function addXp(client, guild, mem
       totalXpEarnedInCall += xpToAdd;
       xpNeededForNextLevel = getXpForLevel(levelData.level);
 
-      logger.info(`\u{1F389} ${member.user.tag} leveled up to level ${levelData.level} in ${guild.name}`);
+      logger.info(`🎉 ${member.user.tag} leveled up to level ${levelData.level} in ${guild.name}`);
 
       if (config.roleRewards && config.roleRewards[levelData.level]) {
         await awardRoleReward(guild, member, config.roleRewards[levelData.level], levelData.level);
@@ -108,7 +124,7 @@ async function awardRoleReward(guild, member, roleId, level) {
     const role = guild.roles.cache.get(roleId);
 
     if (!role) {
-      logger.warn(`\u26A0\uFE0F Role ${roleId} not found for level ${level} reward in guild ${guild.id}`);
+      logger.warn(`Role ${roleId} not found for level ${level} reward in guild ${guild.id}`);
       return;
     }
 
@@ -117,9 +133,9 @@ async function awardRoleReward(guild, member, roleId, level) {
     }
 
     await member.roles.add(role, `Level ${level} reward`);
-    logger.info(`\u{1F3C5} Awarded role ${role.name} to ${member.user.tag} for reaching level ${level}`);
+    logger.info(`Awarded role ${role.name} to ${member.user.tag} for reaching level ${level}`);
   } catch (error) {
-    logger.error(`\u274C Failed to award role reward to ${member.user.id}:`, error);
+    logger.error(`Failed to award role reward to ${member.user.id}:`, error);
   }
 }
 
@@ -139,7 +155,7 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
 
     const permissions = levelUpChannel.permissionsFor(guild.members.me);
     if (!permissions || !permissions.has(['SendMessages', 'EmbedLinks'])) {
-      logger.warn(`\u26A0\uFE0F Missing permissions to send levelup message in ${levelUpChannel.id}`);
+      logger.warn(`Missing permissions to send levelup message in ${levelUpChannel.id}`);
       return;
     }
 
@@ -162,58 +178,58 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
     const embed = new EmbedBuilder()
       .setColor('#f1c40f')
       .setDescription(
-        `\u{1F389} **LEVEL UP!**\n` +
+        `${CUSTOM_EMOJIS.levelUp} **LEVEL UP!**\n` +
         `${headlineLine}\n\n` +
-        `**CONGRATULATIONS!**`,
+        `${CUSTOM_EMOJIS.congrats} **CONGRATULATIONS!**`,
       )
       .setThumbnail(avatarUrl)
       .addFields(
         {
-          name: '\u{1F464} Member',
+          name: `${CUSTOM_EMOJIS.member} Member`,
           value: member.toString(),
           inline: true,
         },
         {
-          name: '\u2B50 Level',
+          name: `${CUSTOM_EMOJIS.level} Level`,
           value: `**${levelData.level}**`,
           inline: true,
         },
         {
-          name: '\u{1F3C5} Role',
+          name: `${CUSTOM_EMOJIS.role} Role`,
           value: rewardRoleText,
           inline: true,
         },
         {
-          name: '\u2728 XP Earned',
+          name: `${CUSTOM_EMOJIS.xpEarned} XP Earned`,
           value: `+${xpEarned} XP`,
           inline: true,
         },
         {
-          name: '\u{1F4CA} Current XP',
+          name: `${CUSTOM_EMOJIS.currentXp} Current XP`,
           value: `**${levelData.xp} / ${xpNeeded} XP**`,
           inline: true,
         },
         {
-          name: '\u{1F3AF} XP Source',
-          value: '\u{1F4AC} Chat',
+          name: `${CUSTOM_EMOJIS.xpSource} XP Source`,
+          value: `${CUSTOM_EMOJIS.chat} Chat`,
           inline: true,
         },
         {
-          name: '\u{1F4C8} Progress',
+          name: `${CUSTOM_EMOJIS.progress} Progress`,
           value: buildProgressBar(levelData.xp, xpNeeded, 10),
           inline: false,
         },
       )
       .setFooter({
-        text: `${guild.name} \u2022 Level System`,
+        text: `${guild.name} • Level System`,
         iconURL: guildIconUrl,
       })
       .setTimestamp();
 
     await levelUpChannel.send({ embeds: [embed] }).catch((error) => {
-      logger.error(`\u274C Failed to send level up message in channel ${levelUpChannel.id}:`, error);
+      logger.error(`Failed to send level up message in channel ${levelUpChannel.id}:`, error);
     });
   } catch (error) {
-    logger.error('\u274C Error sending level up announcement:', error);
+    logger.error('Error sending level up announcement:', error);
   }
 }
