@@ -86,12 +86,10 @@ function getOverwriteState(channel, roleId, flag) {
 }
 
 function getSelectedPerms(permKeys) {
-  const fallback = ALL_PERM_OPTIONS[0] || { key: 'ViewChannel', label: 'View Channel', flag: PermissionsBitField.Flags.ViewChannel };
-  const keys = Array.isArray(permKeys) && permKeys.length > 0 ? permKeys : [fallback.key];
-  const mapped = keys
+  if (!Array.isArray(permKeys) || permKeys.length === 0) return [];
+  return permKeys
     .map((key) => ALL_PERM_OPTIONS.find((p) => p.key === key))
     .filter(Boolean);
-  return mapped.length > 0 ? mapped : [fallback];
 }
 
 function buildEmbed(guild, state) {
@@ -99,13 +97,16 @@ function buildEmbed(guild, state) {
   const selectedPerms = getSelectedPerms(state.permKeys);
   const modeMeta = STATE_META[state.mode] || STATE_META.deny;
 
-  const permSummary = selectedPerms.map((p) => `\`${p.label}\``).join(', ');
+  const permSummary = selectedPerms.length > 0
+    ? selectedPerms.map((p) => `\`${p.label}\``).join(', ')
+    : '`Belum ada permission dipilih (pilih di menu 3A atau 3B)`';
+
   const roleSummary = state.roleIds.length
     ? state.roleIds.map((id) => `<@&${id}>`).join(', ')
     : '`Belum ada role dipilih (bisa pilih banyak role sekaligus)`';
 
   const supportsOverwrites = Boolean(targetChannel?.permissionOverwrites?.edit);
-  const currentStatesText = targetChannel && state.roleIds.length
+  const currentStatesText = targetChannel && state.roleIds.length && selectedPerms.length
     ? supportsOverwrites
       ? state.roleIds
           .map((roleId) => {
@@ -120,7 +121,7 @@ function buildEmbed(guild, state) {
           })
           .join('\n')
       : '`Thread tidak memiliki permission overwrite sendiri; izin thread diterapkan ke parent channel.`'
-    : '`Pilih channel/thread dan role untuk melihat status permission saat ini.`';
+    : '`Pilih channel/thread, role, dan permission untuk melihat status permission saat ini.`';
 
   return new EmbedBuilder()
     .setTitle('🛡️ Channel & Thread Permission Bulk Dashboard')
@@ -261,7 +262,7 @@ export default {
     const state = {
       channelId: interaction.channelId || null,
       roleIds: [],
-      permKeys: ['ViewChannel'],
+      permKeys: [],
       mode: 'deny',
     };
 
@@ -367,6 +368,14 @@ export default {
         }
 
         const selectedPerms = getSelectedPerms(state.permKeys);
+        if (selectedPerms.length === 0) {
+          await comp.followUp({
+            content: '❌ Pilih minimal satu permission terlebih dahulu.',
+            flags: MessageFlags.Ephemeral,
+          }).catch(() => {});
+          return;
+        }
+
         const modeMeta = STATE_META[state.mode] || STATE_META.deny;
         const permPatch = Object.fromEntries(selectedPerms.map((p) => [p.key, modeMeta.value]));
         const failed = [];
