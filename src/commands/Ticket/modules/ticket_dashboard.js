@@ -410,8 +410,8 @@ export default {
                         case 'panel_message':
                             await handlePanelMessage(selectInteraction, interaction, guildConfig, guildId, client);
                             break;
-                        case 'panel_banner':
-                            await handlePanelBanner(selectInteraction, interaction, guildConfig, guildId, client);
+                        case 'panel_banner_upload':
+                            await handlePanelBannerUpload(selectInteraction, interaction, guildConfig, guildId, client);
                             break;
                         case 'panel_web':
                             await handlePanelWeb(selectInteraction, interaction, guildConfig, guildId, client);
@@ -525,65 +525,78 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
     await refreshDashboard(rootInteraction, guildConfig, guildId, client);
 }
 
-async function handlePanelBanner(selectInteraction, rootInteraction, guildConfig, guildId, client) {
-    const modal = new ModalBuilder()
-        .setCustomId('ticket_cfg_panel_banner')
-        .setTitle('🖼️ Edit Banner URL')
-        .addComponents(
-            new ActionRowBuilder().addComponents(
-                new TextInputBuilder()
-                    .setCustomId('panel_banner_input')
-                    .setLabel('Banner Image URL (kosongkan untuk hapus)')
-                    .setStyle(TextInputStyle.Short)
-                    .setValue(guildConfig.ticketPanelBannerUrl || '')
-                    .setMaxLength(500)
-                    .setRequired(false)
-                    .setPlaceholder('https://example.com/banner.png'),
-            ),
-        );
+async function handlePanelBannerUpload(selectInteraction, rootInteraction, guildConfig, guildId, client) {
+    await selectInteraction.deferUpdate();
 
-    await selectInteraction.showModal(modal);
-
-    const submitted = await selectInteraction
-        .awaitModalSubmit({
-            filter: i =>
-                i.customId === 'ticket_cfg_panel_banner' && i.user.id === selectInteraction.user.id,
-            time: 120_000,
-        })
-        .catch(() => null);
-
-    if (!submitted) return;
-
-    const newUrl = submitted.fields.getTextInputValue('panel_banner_input').trim();
-
-    if (newUrl && !isValidHttpUrl(newUrl)) {
-        await replyUserError(submitted, {
-            type: ErrorTypes.VALIDATION,
-            message: 'URL tidak valid. Pastikan diawali dengan `https://` atau `http://`.',
-        });
-        return;
-    }
-
-    guildConfig.ticketPanelBannerUrl = newUrl || null;
-    await setGuildConfig(client, guildId, guildConfig);
-
-    const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
-
-    await submitted.reply({
+    await selectInteraction.followUp({
         embeds: [
-            successEmbed(
-                '✅ Banner URL Updated',
-                `${newUrl ? `Banner URL diubah menjadi:\n${newUrl}` : 'Banner URL telah dihapus.'}${
-                    panelUpdated
-                        ? '\n\nPanel ticket live sudah ikut diperbarui.'
-                        : '\n\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
-                }`,
-            ),
+            new EmbedBuilder()
+                .setTitle('📤 Upload Banner Image')
+                .setDescription(
+                    'Silakan **kirim/upload file gambar** (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) di channel ini dalam **60 detik**.\n\nKetik `cancel` untuk membatalkan.',
+                )
+                .setColor(getColor('info')),
         ],
         flags: MessageFlags.Ephemeral,
     });
 
-    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+    const msgCollector = rootInteraction.channel.createMessageCollector({
+        filter: m => m.author.id === selectInteraction.user.id,
+        time: 60_000,
+        max: 1,
+    });
+
+    msgCollector.on('collect', async msg => {
+        if (msg.content.trim().toLowerCase() === 'cancel') {
+            await selectInteraction.followUp({
+                embeds: [infoEmbed('Dibatalkan', 'Upload banner dibatalkan.')],
+                flags: MessageFlags.Ephemeral,
+            }).catch(() => {});
+            return;
+        }
+
+        const attachment = msg.attachments.find(
+            a => a.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp)(\?|$)/i.test(a.name || a.url),
+        );
+
+        if (!attachment) {
+            await replyUserError(selectInteraction, {
+                type: ErrorTypes.VALIDATION,
+                message: 'File gambar tidak ditemukan. Pastikan kamu mengirim attachment gambar (`.png`, `.jpg`, `.gif`, `.webp`).',
+            }).catch(() => {});
+            return;
+        }
+
+        guildConfig.ticketPanelBannerUrl = attachment.url;
+        await setGuildConfig(client, guildId, guildConfig);
+
+        const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
+
+        await selectInteraction.followUp({
+            embeds: [
+                successEmbed(
+                    '✅ Banner Image Updated',
+                    `Banner berhasil dipasang dari file **${attachment.name}**.${
+                        panelUpdated
+                            ? '\nPanel ticket live sudah ikut diperbarui.'
+                            : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
+                    }`,
+                ).setImage(attachment.url),
+            ],
+            flags: MessageFlags.Ephemeral,
+        }).catch(() => {});
+
+        await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+    });
+
+    msgCollector.on('end', (collected, reason) => {
+        if (reason === 'time' && collected.size === 0) {
+            replyUserError(selectInteraction, {
+                type: ErrorTypes.RATE_LIMIT,
+                message: 'Waktu habis (60 detik). Tidak ada gambar yang dikirim.',
+            }).catch(() => {});
+        }
+    });
 }
 
 async function handlePanelWeb(selectInteraction, rootInteraction, guildConfig, guildId, client) {
