@@ -83,9 +83,9 @@ export default {
             ? welcomeConfig.welcomeEmbed.footer
             : welcomeConfig.welcomeEmbed?.footer?.text;
 
-          const footerLabel = rawFooter
+          const embedFooter = rawFooter
             ? formatWelcomeMessage(rawFooter, formatData)
-            : `${guild.name} • Welcome`;
+            : `${guild.name} • Automatic Welcome`;
 
           const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
@@ -110,12 +110,11 @@ export default {
               });
             }
 
-            const joinedUnix = Math.floor((member.joinedTimestamp || Date.now()) / 1000);
             const textLines = [
               `## ${embedTitle}`,
               messageContent ? `${messageContent}\n${welcomeMessage}` : welcomeMessage,
               '',
-              `**${footerLabel} • <t:${joinedUnix}:t>**`,
+              `-# ${embedFooter}`,
             ];
 
             containerComponents.push(
