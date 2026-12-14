@@ -30,6 +30,16 @@ import {
 } from '../../../utils/panelStatus.js';
 import { startDashboardSession } from '../../../utils/dashboardSession.js';
 
+function isValidHttpUrl(value) {
+    if (!value) return false;
+    try {
+        const parsed = new URL(value);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+        return false;
+    }
+}
+
 function buildButtonRow(guildConfig, guildId, disabled = false, panelStatus = null) {
     const dmEnabled = guildConfig.dmOnClose !== false;
     const showRepost = panelStatus?.exists === false && panelStatus?.reason === 'panel_deleted';
@@ -84,78 +94,89 @@ export function buildTicketPanelPayload(config) {
         config.ticketPanelMessage ||
         'Here you can contact our staff team by clicking one of the buttons below. This will open a private ticket channel where you can explain your issue — please provide as much detail as possible so we can assist you efficiently.';
 
+    const containerComponents = [];
+
+    if (isValidHttpUrl(config.ticketPanelBannerUrl)) {
+        containerComponents.push({
+            type: 12, // Media Gallery (Banner)
+            items: [
+                {
+                    media: {
+                        url: config.ticketPanelBannerUrl,
+                    },
+                },
+            ],
+        });
+    }
+
+    containerComponents.push({
+        type: 10, // Text Display
+        content: [
+            '## Ticket System',
+            description,
+            '',
+            '-# Opening tickets without a valid reason may result in a warning.',
+        ].join('\n'),
+    });
+
+    if (isValidHttpUrl(config.ticketPanelWebUrl)) {
+        containerComponents.push(
+            {
+                type: 14, // Separator
+                divider: true,
+                spacing: 1,
+            },
+            {
+                type: 9, // Section (Teks + Tombol Link Kanan)
+                components: [
+                    {
+                        type: 10,
+                        content: 'Solve common problems instantly before opening a ticket.',
+                    },
+                ],
+                accessory: {
+                    type: ComponentType.Button,
+                    style: ButtonStyle.Link,
+                    label: 'Known Issues',
+                    url: config.ticketPanelWebUrl,
+                },
+            },
+        );
+    }
+
+    containerComponents.push({
+        type: ComponentType.ActionRow,
+        components: [
+            {
+                type: ComponentType.Button,
+                style: ButtonStyle.Success, // Hijau
+                label: config.ticketButtonDonationLabel || 'Donation',
+                emoji: { name: '💎' },
+                custom_id: 'create_ticket:type:donation',
+            },
+            {
+                type: ComponentType.Button,
+                style: ButtonStyle.Primary, // Biru
+                label: config.ticketButtonBugLabel || 'Bug',
+                emoji: { name: '🐛' },
+                custom_id: 'create_ticket:type:bug',
+            },
+            {
+                type: ComponentType.Button,
+                style: ButtonStyle.Danger, // Merah
+                label: config.ticketButtonCheatLabel || 'Cheat',
+                emoji: { name: '🚨' },
+                custom_id: 'create_ticket:type:cheat',
+            },
+        ],
+    });
+
     return {
         flags: 1 << 15, // MessageFlags.IsComponentsV2
         components: [
             {
                 type: 17, // Container
-                components: [
-                    {
-                        type: 12, // Media Gallery (Banner)
-                        items: [
-                            {
-                                media: {
-                                    url: 'https://LINK-BANNER-TICKET-KAMU.png', // Ganti URL banner kamu
-                                },
-                            },
-                        ],
-                    },
-                    {
-                        type: 10, // Text Display
-                        content: [
-                            '## Ticket System',
-                            description,
-                            '',
-                            '-# Opening tickets without a valid reason may result in a warning.',
-                        ].join('\n'),
-                    },
-                    {
-                        type: 14, // Separator
-                        divider: true,
-                        spacing: 1,
-                    },
-                    {
-                        type: 9, // Section (Teks + Tombol Link Kanan)
-                        components: [
-                            {
-                                type: 10,
-                                content: 'Solve common problems instantly before opening a ticket.',
-                            },
-                        ],
-                        accessory: {
-                            type: ComponentType.Button,
-                            style: ButtonStyle.Link,
-                            label: 'Known Issues',
-                            url: 'https://website-kamu.com', // Ganti link FAQ / Server Info
-                        },
-                    },
-                    {
-                        type: ComponentType.ActionRow,
-                        components: [
-                            {
-                                type: ComponentType.Button,
-                                style: ButtonStyle.Success, // Hijau
-                                label: config.ticketButtonDonationLabel || 'Donation',
-                                emoji: { name: '💎' },
-                                custom_id: 'create_ticket:type:donation',
-                            },
-                            {
-                                type: ComponentType.Button,
-                                style: ButtonStyle.Primary, // Biru
-                                label: config.ticketButtonBugLabel || 'Bug',
-                                emoji: { name: '🐛' },
-                                custom_id: 'create_ticket:type:bug',
-                            },
-                            {
-                                type: ComponentType.Button,
-                                style: ButtonStyle.Danger, // Merah
-                                label: config.ticketButtonCheatLabel || 'Cheat',
-                                emoji: { name: '🚨' },
-                                custom_id: 'create_ticket:type:cheat',
-                            },
-                        ],
-                    },
-                ],
+                components: containerComponents,
             },
         ],
     };
@@ -205,6 +226,13 @@ function buildDashboardEmbed(config, guild, panelStatus = null, ticketStats = nu
     const btnCheat = config.ticketButtonCheatLabel || 'Cheat';
     const btnLabel = `\`${btnDonation}\` • \`${btnBug}\` • \`${btnCheat}\``;
 
+    const bannerUrlVal = isValidHttpUrl(config.ticketPanelBannerUrl)
+        ? `[View Banner](${config.ticketPanelBannerUrl})`
+        : '`Not set`';
+    const webUrlVal = isValidHttpUrl(config.ticketPanelWebUrl)
+        ? `[Open Link](${config.ticketPanelWebUrl})`
+        : '`Not set`';
+
     let panelStatusValue = formatPanelStatusField(panelStatus);
 
     const openTickets = ticketStats ? String(ticketStats.openCount) : '`—`';
@@ -227,8 +255,11 @@ function buildDashboardEmbed(config, guild, panelStatus = null, ticketStats = nu
             { name: '\u200B', value: '\u200B', inline: true },
             { name: 'Panel Message', value: panelMsg, inline: false },
             { name: 'Button Labels', value: btnLabel, inline: true },
+            { name: 'Banner URL', value: bannerUrlVal, inline: true },
+            { name: 'Website URL', value: webUrlVal, inline: true },
             { name: 'Max Tickets/User', value: String(config.maxTicketsPerUser || 3), inline: true },
             { name: 'DM on Close', value: config.dmOnClose !== false ? 'Enabled' : 'Disabled', inline: true },
+            { name: '\u200B', value: '\u200B', inline: true },
             { name: 'Ticket Logs Channel', value: ticketLogsChannel, inline: true },
             { name: 'Transcript Channel', value: transcriptChannel, inline: true },
             { name: '\u200B', value: '\u200B', inline: true },
@@ -250,6 +281,16 @@ function buildSelectMenu(guildId) {
                 .setDescription('Change the message displayed on the ticket creation panel')
                 .setValue('panel_message')
                 .setEmoji('📝'),
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Edit Banner URL')
+                .setDescription('Set or clear the banner image URL on the ticket panel')
+                .setValue('panel_banner')
+                .setEmoji('🖼️'),
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Edit Website URL')
+                .setDescription('Set or clear the Known Issues / Website link button')
+                .setValue('panel_web')
+                .setEmoji('🌐'),
             new StringSelectMenuOptionBuilder()
                 .setLabel('Edit Button 1 (Donation)')
                 .setDescription('Change the label of the Donation button')
@@ -369,6 +410,12 @@ export default {
                         case 'panel_message':
                             await handlePanelMessage(selectInteraction, interaction, guildConfig, guildId, client);
                             break;
+                        case 'panel_banner':
+                            await handlePanelBanner(selectInteraction, interaction, guildConfig, guildId, client);
+                            break;
+                        case 'panel_web':
+                            await handlePanelWeb(selectInteraction, interaction, guildConfig, guildId, client);
+                            break;
                         case 'button_donation':
                             await handleSingleButtonLabel(selectInteraction, interaction, guildConfig, guildId, client, 'donation');
                             break;
@@ -469,6 +516,128 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
                     panelUpdated
                         ? '\nThe live ticket panel has also been refreshed.'
                         : '\n> **Note:** The live panel could not be located. Use **Repost Panel** on the dashboard to restore it.'
+                }`,
+            ),
+        ],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+}
+
+async function handlePanelBanner(selectInteraction, rootInteraction, guildConfig, guildId, client) {
+    const modal = new ModalBuilder()
+        .setCustomId('ticket_cfg_panel_banner')
+        .setTitle('🖼️ Edit Banner URL')
+        .addComponents(
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('panel_banner_input')
+                    .setLabel('Banner Image URL (kosongkan untuk hapus)')
+                    .setStyle(TextInputStyle.Short)
+                    .setValue(guildConfig.ticketPanelBannerUrl || '')
+                    .setMaxLength(500)
+                    .setRequired(false)
+                    .setPlaceholder('https://example.com/banner.png'),
+            ),
+        );
+
+    await selectInteraction.showModal(modal);
+
+    const submitted = await selectInteraction
+        .awaitModalSubmit({
+            filter: i =>
+                i.customId === 'ticket_cfg_panel_banner' && i.user.id === selectInteraction.user.id,
+            time: 120_000,
+        })
+        .catch(() => null);
+
+    if (!submitted) return;
+
+    const newUrl = submitted.fields.getTextInputValue('panel_banner_input').trim();
+
+    if (newUrl && !isValidHttpUrl(newUrl)) {
+        await replyUserError(submitted, {
+            type: ErrorTypes.VALIDATION,
+            message: 'URL tidak valid. Pastikan diawali dengan `https://` atau `http://`.',
+        });
+        return;
+    }
+
+    guildConfig.ticketPanelBannerUrl = newUrl || null;
+    await setGuildConfig(client, guildId, guildConfig);
+
+    const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
+
+    await submitted.reply({
+        embeds: [
+            successEmbed(
+                '✅ Banner URL Updated',
+                `${newUrl ? `Banner URL diubah menjadi:\n${newUrl}` : 'Banner URL telah dihapus.'}${
+                    panelUpdated
+                        ? '\n\nPanel ticket live sudah ikut diperbarui.'
+                        : '\n\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
+                }`,
+            ),
+        ],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+}
+
+async function handlePanelWeb(selectInteraction, rootInteraction, guildConfig, guildId, client) {
+    const modal = new ModalBuilder()
+        .setCustomId('ticket_cfg_panel_web')
+        .setTitle('🌐 Edit Website URL')
+        .addComponents(
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('panel_web_input')
+                    .setLabel('Website / FAQ URL (kosongkan untuk hapus)')
+                    .setStyle(TextInputStyle.Short)
+                    .setValue(guildConfig.ticketPanelWebUrl || '')
+                    .setMaxLength(500)
+                    .setRequired(false)
+                    .setPlaceholder('https://website-kamu.com'),
+            ),
+        );
+
+    await selectInteraction.showModal(modal);
+
+    const submitted = await selectInteraction
+        .awaitModalSubmit({
+            filter: i =>
+                i.customId === 'ticket_cfg_panel_web' && i.user.id === selectInteraction.user.id,
+            time: 120_000,
+        })
+        .catch(() => null);
+
+    if (!submitted) return;
+
+    const newUrl = submitted.fields.getTextInputValue('panel_web_input').trim();
+
+    if (newUrl && !isValidHttpUrl(newUrl)) {
+        await replyUserError(submitted, {
+            type: ErrorTypes.VALIDATION,
+            message: 'URL tidak valid. Pastikan diawali dengan `https://` atau `http://`.',
+        });
+        return;
+    }
+
+    guildConfig.ticketPanelWebUrl = newUrl || null;
+    await setGuildConfig(client, guildId, guildConfig);
+
+    const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
+
+    await submitted.reply({
+        embeds: [
+            successEmbed(
+                '✅ Website URL Updated',
+                `${newUrl ? `Website URL diubah menjadi:\n${newUrl}` : 'Website URL telah dihapus.'}${
+                    panelUpdated
+                        ? '\n\nPanel ticket live sudah ikut diperbarui.'
+                        : '\n\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
                 }`,
             ),
         ],
@@ -1042,6 +1211,8 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
         'ticketCategoryId',
         'ticketClosedCategoryId',
         'ticketPanelMessage',
+        'ticketPanelBannerUrl',
+        'ticketPanelWebUrl',
         'ticketButtonLabel',
         'ticketButtonDonationLabel',
         'ticketButtonBugLabel',
