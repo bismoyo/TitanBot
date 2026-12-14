@@ -12,7 +12,7 @@ function buildProgressBar(current, needed, length = 10) {
   const filled = Math.round(ratio * length);
   const empty = Math.max(0, length - filled);
   const percent = Math.floor(ratio * 100);
-  const bar = `${'░'.repeat(filled)}${'░'.repeat(empty)}`;
+  const bar = `${'█'.repeat(filled)}${'░'.repeat(empty)}`;
   return `${bar} **${percent}%**`;
 }
 
