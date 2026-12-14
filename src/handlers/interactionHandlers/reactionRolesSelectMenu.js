@@ -7,19 +7,38 @@ import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
 import { getReactionRoleMessage } from '../../services/reactionRoleService.js';
 
 const ROLE_SWITCH_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 jam
-const ACCRETIA_ROLE_NAME = 'accretia'; // Sesuaikan bila nama/ID role berbeda
+const ACCRETIA_ROLE_NAME = 'accretia';
 
 function getRoleCooldownKey(guildId, userId) {
     return `rr_cooldown:${guildId}:${userId}`;
 }
 
-function formatRemainingDuration(remainingMs) {
+function formatUtcTimestamp(ms) {
+    const iso = new Date(ms).toISOString(); // YYYY-MM-DDTHH:mm:ss.sssZ
+    return `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC`;
+}
+
+function formatHoursAndMinutes(remainingMs) {
     const totalMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
-    if (hours > 0 && minutes > 0) return `${hours} jam ${minutes} menit`;
-    if (hours > 0) return `${hours} jam`;
-    return `${minutes} menit`;
+
+    const hourPart = `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+    const minutePart = `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+    return `${hourPart} and ${minutePart}`;
+}
+
+function buildFactionCooldownMessage(accretiaRoleName, targetRoleNames, unlockAtMs) {
+    const remainingMs = Math.max(0, unlockAtMs - Date.now());
+    const targetText = targetRoleNames.length > 0
+        ? `**${targetRoleNames.join(', ')}**`
+        : 'another faction role';
+
+    return [
+        `You have been assigned the **${accretiaRoleName}** role!`,
+        `You currently have the **${accretiaRoleName}** faction role and cannot switch to ${targetText} yet.`,
+        `You can switch again at **${formatUtcTimestamp(unlockAtMs)}** (in ${formatHoursAndMinutes(remainingMs)}).`,
+    ].join('\n');
 }
 
 export async function handleReactionRolesSelectMenu(interaction, client) {
@@ -75,7 +94,6 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             ? reactionRoleData.roles
             : (typeof reactionRoleData.roles === 'object' ? Object.values(reactionRoleData.roles) : []);
 
-        // Cek apakah member sedang memegang role Accretia dan mencoba melepas/menggantinya
         const accretiaRole = interaction.guild.roles.cache.find(
             r => availableRoleIds.includes(r.id) && r.name.toLowerCase() === ACCRETIA_ROLE_NAME
         );
@@ -89,19 +107,15 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             const elapsed = Date.now() - lastSwitchAt;
 
             if (lastSwitchAt > 0 && elapsed < ROLE_SWITCH_COOLDOWN_MS) {
-                const remainingMs = ROLE_SWITCH_COOLDOWN_MS - elapsed;
-                const unlockTimestamp = Math.floor((lastSwitchAt + ROLE_SWITCH_COOLDOWN_MS) / 1000);
+                const unlockAtMs = lastSwitchAt + ROLE_SWITCH_COOLDOWN_MS;
+                const targetRoleNames = selectedRoleIds
+                    .map(id => interaction.guild.roles.cache.get(id)?.name)
+                    .filter(Boolean);
+
+                const noticeText = buildFactionCooldownMessage(accretiaRole.name, targetRoleNames, unlockAtMs);
                 return interaction.editReply({
-                    embeds: [
-                        new EmbedBuilder()
-                            .setTitle('⏳ Cooldown 24 Jam Aktif')
-                            .setDescription(
-                                `Kamu sudah memilih **${accretiaRole.name}** dan baru bisa mengganti role setelah **24 jam**.\n\n` +
-                                `• **Sisa waktu:** ${formatRemainingDuration(remainingMs)}\n` +
-                                `• **Bisa diganti:** <t:${unlockTimestamp}:R> (<t:${unlockTimestamp}:f>)`
-                            )
-                            .setColor(getColor('warning') || '#f1c40f')
-                    ]
+                    content: noticeText,
+                    embeds: [],
                 });
             }
         }
