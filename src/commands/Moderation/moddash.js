@@ -294,7 +294,6 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         if (!me?.permissions.has(PermissionFlagsBits.BanMembers)) {
             return submitted.editReply({ embeds: [errorEmbed('Izin Kurang', 'Bot tidak memiliki izin **Ban Members**.')] });
         }
-
         const targetId = submitted.fields.getTextInputValue('target_id').trim();
         const reason = (submitted.fields.getTextInputValue('reason') || 'No reason provided').trim();
         const rawDays = parseInt(submitted.fields.getTextInputValue('delete_days') || '0', 10);
@@ -303,68 +302,24 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
         if (!/^\d{15,22}$/.test(targetId) || targetId === submitted.user.id || targetId === client.user.id || targetId === guild.ownerId) {
             return submitted.editReply({ embeds: [errorEmbed('Target Tidak Valid', 'User ID tidak valid atau dilindungi.')] });
         }
-
         const targetMember = await guild.members.fetch(targetId).catch(() => null);
         if (targetMember && (!targetMember.bannable || targetMember.roles.highest.position >= me.roles.highest.position)) {
             return submitted.editReply({ embeds: [errorEmbed('Hierarki Role', 'Role target lebih tinggi atau sejajar dengan role bot.')] });
         }
-
         const targetUser = await client.users.fetch(targetId).catch(() => null);
         if (targetUser) {
-            await targetUser.send({
-                embeds: [
-                    new EmbedBuilder()
-                        .setTitle(`🔨 Kamu Di-Ban dari ${guild.name}`)
-                        .setDescription(`**Alasan:** ${reason}`)
-                        .setColor(getColor('error') || '#e74c3c')
-                        .setTimestamp(),
-                ],
-            }).catch(() => {});
+            await targetUser.send({ embeds: [new EmbedBuilder().setTitle(`🔨 Kamu Di-Ban dari ${guild.name}`).setDescription(`**Alasan:** ${reason}`).setColor(getColor('error') || '#e74c3c').setTimestamp()] }).catch(() => {});
         }
-
-        try {
-            await guild.members.ban(targetId, {
-                reason: `[${submitted.user.tag}] ${reason}`,
-                deleteMessageSeconds: deleteDays * 86400,
-            });
-        } catch (err) {
-            logger.error(`ModDash BAN failed for ${targetId}:`, err);
-            return submitted.editReply({
-                embeds: [errorEmbed('Gagal Ban', `Gagal mem-ban user \`${targetId}\`: ${err.message}`)],
-            });
-        }
-
+        await guild.members.ban(targetId, { reason: `[${submitted.user.tag}] ${reason}`, deleteMessageSeconds: deleteDays * 86400 });
         const caseId = createCaseId('BAN');
         const tagText = targetUser?.tag || targetId;
-        await recordModCase(client, guild.id, {
-            caseId,
-            type: 'BAN',
-            targetId,
-            targetTag: tagText,
-            moderatorId: submitted.user.id,
-            moderatorTag: submitted.user.tag,
-            reason,
-        });
-
+        await recordModCase(client, guild.id, { caseId, type: 'BAN', targetId, targetTag: tagText, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
         await logEvent({
-            client,
-            guildId: guild.id,
-            eventType: EVENT_TYPES.MODERATION_BAN || 'memberBan',
-            data: {
-                description: `${tagText} banned (${caseId}) by ${submitted.user.tag}`,
-                userId: targetId,
-                channelId: submitted.channelId,
-                fields: [
-                    { name: 'Case ID', value: `\`${caseId}\``, inline: true },
-                    { name: 'Reason', value: reason, inline: false },
-                ],
-            },
+            client, guildId: guild.id, eventType: EVENT_TYPES.MODERATION_BAN || 'memberBan',
+            data: { description: `${tagText} banned (${caseId}) by ${submitted.user.tag}`, userId: targetId, channelId: submitted.channelId, fields: [{ name: 'Case ID', value: `\`${caseId}\``, inline: true }, { name: 'Reason', value: reason, inline: false }] },
         }).catch(() => {});
-
         logger.info(`ModDash BAN [${caseId}]: ${tagText} by ${submitted.user.tag}`);
-        await submitted.editReply({
-            embeds: [successEmbed('Ban Berhasil', `✅ **${tagText}** (\`${caseId}\`) telah di-ban dari server.`)],
-        });
+        await submitted.editReply({ embeds: [successEmbed('Ban Berhasil', `✅ **${tagText}** (\`${caseId}\`) telah di-ban.`)] });
         await refreshDashboard(rootInteraction, guild, submitted.channel, `Ban **${tagText}** (\`${caseId}\`)`);
         return;
     }
