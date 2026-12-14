@@ -135,7 +135,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         const addedRoles = [];
         const removedRoles = [];
         const skippedRoles = [];
-        let accretiaAssignedNow = false;
+        let accretiaNewlyAssigned = false;
 
         for (const roleId of selectedRoleIds) {
             if (!availableRoleIds.includes(roleId)) continue;
@@ -167,14 +167,12 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                     await member.roles.add(role);
                     addedRoles.push(role.name);
                     if (isAccretiaRole(role)) {
-                        accretiaAssignedNow = true;
+                        accretiaNewlyAssigned = true;
                     }
                 } catch (roleError) {
                     logger.error(`Failed to add role ${role.name} to ${member.user.tag}:`, roleError);
                     skippedRoles.push(role.name);
                 }
-            } else if (isAccretiaRole(role)) {
-                accretiaAssignedNow = true;
             }
         }
 
@@ -194,7 +192,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             }
         }
 
-        if (accretiaAssignedNow) {
+        if (accretiaNewlyAssigned) {
             await client.db?.set(cooldownKey, Date.now()).catch(() => {});
         }
 
