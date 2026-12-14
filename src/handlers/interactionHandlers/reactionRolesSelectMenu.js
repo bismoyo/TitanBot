@@ -12,37 +12,45 @@ function getRoleCooldownKey(guildId, userId) {
     return `rr_cooldown:${guildId}:${userId}`;
 }
 
-async function writeCooldownState(client, key, state) {
-    if (!client?.db?.set) return;
-    const payload = {
-        lastSwitchAt: Number(state.lastSwitchAt) || Date.now(),
-        lockedRoleId: state.lockedRoleId || null,
-        lockedRoleName: state.lockedRoleName || null,
-    };
-    await client.db.set(key, JSON.stringify(payload)).catch((err) => {
-        logger.warn(`Failed to save cooldown state for key ${key}:`, err);
-    });
+function unwrapDbValue(raw) {
+    let current = raw;
+    const seen = new Set();
+
+    while (current && typeof current === 'object' && !seen.has(current)) {
+        seen.add(current);
+        if (current.ok !== undefined && current.value !== undefined) {
+            current = current.value;
+            continue;
+        }
+        if (current.value !== undefined && current.lastSwitchAt === undefined) {
+            current = current.value;
+            continue;
+        }
+        break;
+    }
+
+    if (typeof current === 'string') {
+        const trimmed = current.trim();
+        if (!trimmed) return null;
+        if (trimmed.startsWith('{') || trimmed.startsWith('"')) {
+            try {
+                const parsed = JSON.parse(trimmed);
+                return typeof parsed === 'string' ? JSON.parse(parsed) : parsed;
+            } catch {
+                return Number(trimmed) || null;
+            }
+        }
+        return Number(trimmed) || null;
+    }
+
+    return current;
 }
 
 async function readCooldownState(client, key) {
     if (!client?.db?.get) return null;
     const raw = await client.db.get(key).catch(() => null);
-    if (!raw) return null;
-
-    let parsed = raw;
-    if (typeof raw === 'string') {
-        const trimmed = raw.trim();
-        if (!trimmed) return null;
-        if (trimmed.startsWith('{')) {
-            try {
-                parsed = JSON.parse(trimmed);
-            } catch {
-                return null;
-            }
-        } else {
-            parsed = Number(trimmed);
-        }
-    }
+    const parsed = unwrapDbValue(raw);
+    if (!parsed) return null;
 
     if (typeof parsed === 'object' && parsed !== null) {
         const ts = Number(parsed.lastSwitchAt) || 0;
@@ -61,6 +69,18 @@ async function readCooldownState(client, key) {
         lockedRoleId: null,
         lockedRoleName: null,
     };
+}
+
+async function writeCooldownState(client, key, state) {
+    if (!client?.db?.set) return;
+    const payload = {
+        lastSwitchAt: Number(state.lastSwitchAt) || Date.now(),
+        lockedRoleId: state.lockedRoleId || null,
+        lockedRoleName: state.lockedRoleName || null,
+    };
+    await client.db.set(key, JSON.stringify(payload)).catch((err) => {
+        logger.warn(`Failed to save cooldown state for key ${key}:`, err);
+    });
 }
 
 function formatUtcTimestamp(ms) {
@@ -95,6 +115,16 @@ function buildRoleCooldownMessage(currentRoleNames, targetRoleNames, unlockAtMs)
     ].join('\n');
 }
 
+function normalizeAvailableRoleIds(rolesField) {
+    if (Array.isArray(rolesField)) {
+        return rolesField.map(String);
+    }
+    if (rolesField && typeof rolesField === 'object') {
+        return Object.values(rolesField).map(String);
+    }
+    return [];
+}
+
 export async function handleReactionRolesSelectMenu(interaction, client) {
     try {
         const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
@@ -122,7 +152,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         }
 
         const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => interaction.member);
-        const selectedRoleIds = Array.isArray(interaction.values) ? interaction.values : [];
+        const selectedRoleIds = Array.isArray(interaction.values) ? interaction.values.map(String) : [];
         const me = interaction.guild.members.me ?? await interaction.guild.members.fetchMe().catch(() => null);
 
         if (!me) {
@@ -144,11 +174,11 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         }
 
         const botRolePosition = me.roles.highest.position;
-        const availableRoleIds = Array.isArray(reactionRoleData.roles)
-            ? reactionRoleData.roles
-            : (typeof reactionRoleData.roles === 'object' && reactionRoleData.roles !== null
-                ? Object.values(reactionRoleData.roles)
-                : []);
+        const availableRoleIds = normalizeAvailableRoleIds(reactionRoleData.roles);
+
+        const heldPanelRoles = availableRoleIds
+            .map(id => interaction.guild.roles.cache.get(id))
+            .filter(role => role && member.roles.cache.has(role.id));
 
         const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
         let cooldownState = await readCooldownState(client, cooldownKey);
@@ -162,17 +192,9 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                 ?? await interaction.guild.roles.fetch(cooldownState.lockedRoleId).catch(() => null))
             : null;
 
-        const heldPanelRoles = availableRoleIds
-            .map(id => interaction.guild.roles.cache.get(id))
-            .filter(role => role && member.roles.cache.has(role.id));
-
-        const effectiveHeldRoles = cooldownState && lockedRole
-            ? [lockedRole]
-            : (heldPanelRoles.length > 0 ? heldPanelRoles : (lockedRole ? [lockedRole] : []));
-
-        // Blokir lebih awal sebelum loop add/remove role jika cooldown aktif dan user mencoba ganti/lepas role
+        // Jika cooldown masih aktif, blokir lebih awal sebelum loop add/remove role
         if (cooldownState && (Date.now() - cooldownState.lastSwitchAt) < ROLE_SWITCH_COOLDOWN_MS) {
-            const triesToSwitchAway = lockedRole
+            const triesToChangeOrClear = lockedRole
                 ? (
                     selectedRoleIds.length !== 1 ||
                     selectedRoleIds[0] !== lockedRole.id ||
@@ -188,7 +210,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                     )
                 );
 
-            if (triesToSwitchAway) {
+            if (triesToChangeOrClear) {
                 if (lockedRole && !lockedRole.managed && lockedRole.position < botRolePosition) {
                     if (!member.roles.cache.has(lockedRole.id)) {
                         await member.roles.add(lockedRole).catch(() => {});
@@ -203,14 +225,16 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                 }
 
                 const unlockAtMs = cooldownState.lastSwitchAt + ROLE_SWITCH_COOLDOWN_MS;
-                const currentRoleNames = effectiveHeldRoles.length > 0
-                    ? effectiveHeldRoles.map(r => r.name)
-                    : (cooldownState.lockedRoleName ? [cooldownState.lockedRoleName] : []);
-                const targetRoleNames = selectedRoleIds
+                const currentNames = lockedRole
+                    ? [lockedRole.name]
+                    : (heldPanelRoles.length > 0
+                        ? heldPanelRoles.map(r => r.name)
+                        : (cooldownState.lockedRoleName ? [cooldownState.lockedRoleName] : []));
+                const targetNames = selectedRoleIds
                     .map(id => interaction.guild.roles.cache.get(id)?.name)
                     .filter(Boolean);
 
-                const noticeText = buildRoleCooldownMessage(currentRoleNames, targetRoleNames, unlockAtMs);
+                const noticeText = buildRoleCooldownMessage(currentNames, targetNames, unlockAtMs);
                 return interaction.editReply({
                     content: noticeText,
                     embeds: [],
