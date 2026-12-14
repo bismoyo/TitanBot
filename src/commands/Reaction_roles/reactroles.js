@@ -268,7 +268,7 @@ async function handleSetup(interaction) {
             .setCustomId('reaction_roles')
             .setPlaceholder('Select your roles')
             .setMinValues(0)
-            .setMaxValues(roles.length)
+            .setMaxValues(1)
             .addOptions(
                 roles.map(role => ({
                     label: truncateText(role.name, SELECT_OPTION_LABEL_LIMIT),
@@ -387,7 +387,7 @@ async function rebuildLivePanelMessage(guild, panelData) {
                 .setCustomId('reaction_roles')
                 .setPlaceholder('Select your roles')
                 .setMinValues(0)
-                .setMaxValues(roleObjects.length)
+                .setMaxValues(1)
                 .addOptions(
                     roleObjects.map(r => ({
                         label: r.name.substring(0, 100),
@@ -424,8 +424,6 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
             ? panelData.roles.map(id => `<@&${id}>`).join(',')
             : '`None`';
 
-    const showRepost = panelStatus?.exists === false && panelStatus?.reason === 'panel_deleted';
-
     const embed = new EmbedBuilder()
         .setTitle('Reaction Roles Dashboard')
         .setDescription(
@@ -442,19 +440,12 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
         .setFooter({ text: 'Dashboard closes after 10 minutes of inactivity' })
         .setTimestamp();
 
-    const buttons = [];
-
-    if (showRepost) {
-        buttons.push(
-            new ButtonBuilder()
-                .setCustomId(`rr_repost_${guildId}`)
-                .setLabel('Repost Panel')
-                .setStyle(ButtonStyle.Primary)
-                .setEmoji('📌'),
-        );
-    }
-
-    buttons.push(
+    const buttons = [
+        new ButtonBuilder()
+            .setCustomId(`rr_repost_${guildId}`)
+            .setLabel('Repost Panel')
+            .setStyle(ButtonStyle.Primary)
+            .setEmoji('📌'),
         new ButtonBuilder()
             .setCustomId(`rr_edit_text_${guildId}`)
             .setLabel('Edit Panel Text')
@@ -465,7 +456,7 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
             .setLabel('Delete Panel')
             .setStyle(ButtonStyle.Danger)
             .setEmoji('🗑️'),
-    );
+    ];
 
     const optionsSelect = new StringSelectMenuBuilder()
         .setCustomId(`rr_opts_${guildId}`)
@@ -504,7 +495,7 @@ async function migrateReactionRoleMessageId(client, guildId, panelData, newMessa
     await client.db.delete(oldKey).catch(() => {});
 }
 
-async function repostReactionRolePanel(guild, panelData, client, guildId, fallbackEmbed = null) {
+async function repostReactionRolePanel(guild, panelData, client, guildId, fallbackEmbed = null, existingMsg = null) {
     const channel = await guild.channels.fetch(panelData.channelId).catch(() => null);
     if (!channel) {
         throw createError(
@@ -523,6 +514,10 @@ async function repostReactionRolePanel(guild, panelData, client, guildId, fallba
         );
     }
 
+    if (existingMsg) {
+        await existingMsg.delete().catch(() => {});
+    }
+
     const title = fallbackEmbed?.title || 'Reaction Roles';
     const rawDesc = (fallbackEmbed?.description || 'Select your roles using the menu below.')
         .split('\n\n**Available Roles**')[0];
@@ -537,7 +532,7 @@ async function repostReactionRolePanel(guild, panelData, client, guildId, fallba
             .setCustomId('reaction_roles')
             .setPlaceholder('Select your roles')
             .setMinValues(0)
-            .setMaxValues(roleObjects.length)
+            .setMaxValues(1)
             .addOptions(
                 roleObjects.map(role => ({
                     label: role.name.substring(0, 100),
@@ -611,16 +606,18 @@ async function handleDashboard(interaction, selectedPanelId) {
         onButton: async (btnInteraction) => {
             if (btnInteraction.customId === `rr_repost_${guildId}`) {
                 await btnInteraction.deferUpdate();
-                const fallbackEmbed = discordMsg?.embeds?.[0];
+                const latestMsg = await fetchPanelDiscordMessage(guild, panelData) || discordMsg;
+                const fallbackEmbed = latestMsg?.embeds?.[0];
                 const newMsg = await repostReactionRolePanel(
                     guild,
                     panelData,
                     client,
                     guildId,
                     fallbackEmbed,
+                    latestMsg,
                 );
                 await btnInteraction.followUp({
-                    embeds: [successEmbed('Panel Reposted', `Reaction role panel restored in ${newMsg.channel}.`)],
+                    embeds: [successEmbed('Panel Reposted', `Reaction role panel reposted in ${newMsg.channel}.`)],
                     flags: MessageFlags.Ephemeral,
                 });
                 await showPanelDashboard(
