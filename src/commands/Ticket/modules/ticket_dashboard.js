@@ -282,10 +282,10 @@ function buildSelectMenu(guildId) {
                 .setValue('panel_message')
                 .setEmoji('📝'),
             new StringSelectMenuOptionBuilder()
-                .setLabel('Edit Banner URL')
-                .setDescription('Set or clear the banner image URL on the ticket panel')
-                .setValue('panel_banner')
-                .setEmoji('🖼️'),
+                .setLabel('Upload Banner Image')
+                .setDescription('Kirim file gambar di chat untuk dijadikan banner panel')
+                .setValue('panel_banner_upload')
+                .setEmoji('📤'),
             new StringSelectMenuOptionBuilder()
                 .setLabel('Edit Website URL')
                 .setDescription('Set or clear the Known Issues / Website link button')
