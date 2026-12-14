@@ -125,6 +125,12 @@ function normalizeAvailableRoleIds(rolesField) {
     return [];
 }
 
+async function resolveRoleById(guild, roleId) {
+    if (!guild || !roleId) return null;
+    return guild.roles.cache.get(roleId)
+        ?? await guild.roles.fetch(roleId).catch(() => null);
+}
+
 export async function handleReactionRolesSelectMenu(interaction, client) {
     try {
         const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
@@ -176,9 +182,13 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         const botRolePosition = me.roles.highest.position;
         const availableRoleIds = normalizeAvailableRoleIds(reactionRoleData.roles);
 
-        const heldPanelRoles = availableRoleIds
-            .map(id => interaction.guild.roles.cache.get(id))
-            .filter(role => role && member.roles.cache.has(role.id));
+        const heldPanelRoles = [];
+        for (const id of availableRoleIds) {
+            const role = await resolveRoleById(interaction.guild, id);
+            if (role && member.roles.cache.has(role.id)) {
+                heldPanelRoles.push(role);
+            }
+        }
 
         const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
         let cooldownState = await readCooldownState(client, cooldownKey);
@@ -188,11 +198,10 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         }
 
         const lockedRole = cooldownState?.lockedRoleId
-            ? (interaction.guild.roles.cache.get(cooldownState.lockedRoleId)
-                ?? await interaction.guild.roles.fetch(cooldownState.lockedRoleId).catch(() => null))
+            ? await resolveRoleById(interaction.guild, cooldownState.lockedRoleId)
             : null;
 
-        // Jika cooldown masih aktif, blokir lebih awal sebelum loop add/remove role
+        // Blokir lebih awal sebelum loop add/remove role jika cooldown 24 jam masih aktif
         if (cooldownState && (Date.now() - cooldownState.lastSwitchAt) < ROLE_SWITCH_COOLDOWN_MS) {
             const triesToChangeOrClear = lockedRole
                 ? (
@@ -217,7 +226,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                     }
                     for (const rId of availableRoleIds) {
                         if (rId === lockedRole.id) continue;
-                        const extraRole = interaction.guild.roles.cache.get(rId);
+                        const extraRole = await resolveRoleById(interaction.guild, rId);
                         if (extraRole && extraRole.position < botRolePosition && member.roles.cache.has(rId)) {
                             await member.roles.remove(extraRole).catch(() => {});
                         }
@@ -230,9 +239,13 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                     : (heldPanelRoles.length > 0
                         ? heldPanelRoles.map(r => r.name)
                         : (cooldownState.lockedRoleName ? [cooldownState.lockedRoleName] : []));
-                const targetNames = selectedRoleIds
-                    .map(id => interaction.guild.roles.cache.get(id)?.name)
-                    .filter(Boolean);
+                const targetNames = [];
+                for (const id of selectedRoleIds) {
+                    const targetRole = await resolveRoleById(interaction.guild, id);
+                    if (targetRole?.name) {
+                        targetNames.push(targetRole.name);
+                    }
+                }
 
                 const noticeText = buildRoleCooldownMessage(currentNames, targetNames, unlockAtMs);
                 return interaction.editReply({
@@ -250,7 +263,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         for (const roleId of selectedRoleIds) {
             if (!availableRoleIds.includes(roleId)) continue;
 
-            const role = interaction.guild.roles.cache.get(roleId);
+            const role = await resolveRoleById(interaction.guild, roleId);
             if (!role) {
                 skippedRoles.push(roleId);
                 continue;
@@ -289,7 +302,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         for (const roleId of availableRoleIds) {
             if (selectedRoleIds.includes(roleId)) continue;
 
-            const role = interaction.guild.roles.cache.get(roleId);
+            const role = await resolveRoleById(interaction.guild, roleId);
             if (!role || role.position >= botRolePosition) continue;
 
             if (member.roles.cache.has(roleId)) {
