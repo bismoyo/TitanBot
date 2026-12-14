@@ -83,9 +83,9 @@ export default {
             ? welcomeConfig.welcomeEmbed.footer
             : welcomeConfig.welcomeEmbed?.footer?.text;
 
-          const embedFooter = rawFooter
+          const footerLabel = rawFooter
             ? formatWelcomeMessage(rawFooter, formatData)
-            : `${guild.name} • Automatic Welcome`;
+            : `${guild.name} • Welcome`;
 
           const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
@@ -115,7 +115,7 @@ export default {
               `## ${embedTitle}`,
               messageContent ? `${messageContent}\n${welcomeMessage}` : welcomeMessage,
               '',
-              `**${embedFooter} • <t:${joinedUnix}:t>**`,
+              `**${footerLabel} • <t:${joinedUnix}:t>**`,
             ];
 
             containerComponents.push(
