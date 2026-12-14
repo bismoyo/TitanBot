@@ -15,7 +15,10 @@ import { getColor } from '../../config/bot.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { logger } from '../../utils/logger.js';
 
-const PERM_CREATE_POLLS = PermissionsBitField.Flags.CreatePolls ?? (1n << 49n);
+const RAW_CREATE_POLLS_BIT = 1n << 49n;
+const NATIVE_CREATE_POLLS = PermissionsBitField.Flags.CreatePolls;
+const CREATE_POLLS_FLAG = NATIVE_CREATE_POLLS ?? RAW_CREATE_POLLS_BIT;
+const IS_CREATE_POLLS_RAW_BIT = !NATIVE_CREATE_POLLS;
 
 const RAW_GROUP_1 = [
   { key: 'ViewChannel', label: 'View Channel', flag: PermissionsBitField.Flags.ViewChannel },
@@ -43,7 +46,7 @@ const RAW_GROUP_2 = [
   { key: 'ReadMessageHistory', label: 'Read Message History', flag: PermissionsBitField.Flags.ReadMessageHistory },
   { key: 'SendTTSMessages', label: 'Send Text-to-Speech Messages', flag: PermissionsBitField.Flags.SendTTSMessages },
   { key: 'SendVoiceMessages', label: 'Send Voice Messages', flag: PermissionsBitField.Flags.SendVoiceMessages },
-  { key: 'CreatePolls', label: 'Create Polls', flag: PERM_CREATE_POLLS },
+  { key: 'CreatePolls', label: 'Create Polls', flag: CREATE_POLLS_FLAG, rawBit: IS_CREATE_POLLS_RAW_BIT },
   { key: 'UseApplicationCommands', label: 'Use Application Commands', flag: PermissionsBitField.Flags.UseApplicationCommands },
   { key: 'UseEmbeddedActivities', label: 'Use Activities', flag: PermissionsBitField.Flags.UseEmbeddedActivities },
   { key: 'UseExternalApps', label: 'Use External Apps', flag: PermissionsBitField.Flags.UseExternalApps },
@@ -91,6 +94,44 @@ function getSelectedPerms(permKeys) {
   return permKeys
     .map((key) => ALL_PERM_OPTIONS.find((p) => p.key === key))
     .filter(Boolean);
+}
+
+async function applyRoleOverwrite(targetChannel, roleId, selectedPerms, modeValue, reason) {
+  const nativePerms = selectedPerms.filter((p) => !p.rawBit && PermissionsBitField.Flags[p.key] !== undefined);
+  const rawBitPerms = selectedPerms.filter((p) => p.rawBit || PermissionsBitField.Flags[p.key] === undefined);
+
+  if (nativePerms.length > 0) {
+    const permPatch = Object.fromEntries(nativePerms.map((p) => [p.key, modeValue]));
+    await targetChannel.permissionOverwrites.edit(roleId, permPatch, { reason });
+  }
+
+  if (rawBitPerms.length > 0) {
+    const combinedBit = rawBitPerms.reduce(
+      (acc, p) => acc | BigInt(PermissionsBitField.resolve(p.flag)),
+      0n,
+    );
+    const existing = targetChannel.permissionOverwrites.cache.get(roleId);
+    let allowBit = BigInt(existing?.allow?.bitfield ?? 0n);
+    let denyBit = BigInt(existing?.deny?.bitfield ?? 0n);
+
+    allowBit &= ~combinedBit;
+    denyBit &= ~combinedBit;
+
+    if (modeValue === true) {
+      allowBit |= combinedBit;
+    } else if (modeValue === false) {
+      denyBit |= combinedBit;
+    }
+
+    await targetChannel.permissionOverwrites.edit(
+      roleId,
+      {
+        allow: new PermissionsBitField(allowBit),
+        deny: new PermissionsBitField(denyBit),
+      },
+      { reason },
+    );
+  }
 }
 
 function buildEmbed(guild, state) {
@@ -378,14 +419,12 @@ export default {
         }
 
         const modeMeta = STATE_META[state.mode] || STATE_META.deny;
-        const permPatch = Object.fromEntries(selectedPerms.map((p) => [p.key, modeMeta.value]));
         const failed = [];
+        const reasonText = `Bulk permission update (${selectedPerms.map((p) => p.label).join(', ')}) by ${interaction.user.tag} via /channelperms`;
 
         for (const roleId of state.roleIds) {
           try {
-            await targetForOverwrites.permissionOverwrites.edit(roleId, permPatch, {
-              reason: `Bulk permission update (${selectedPerms.map((p) => p.label).join(', ')}) by ${interaction.user.tag} via /channelperms`,
-            });
+            await applyRoleOverwrite(targetForOverwrites, roleId, selectedPerms, modeMeta.value, reasonText);
           } catch (err) {
             const reason = err?.code ? `code ${err.code}: ${err.message}` : (err?.message || 'Unknown error');
             logger.warn(`[channelperms] Failed editing overwrite for role ${roleId} on channel ${targetForOverwrites.id}: ${reason}`);
