@@ -205,6 +205,11 @@ export async function logEvent({
   channelId: overrideChannelId = null,
 }) {
   try {
+    // Abaikan log reaction role update agar tidak masuk ke channel invite-log
+    if (eventType === EVENT_TYPES.REACTION_ROLE_UPDATE) {
+      return null;
+    }
+
     const guild = client.guilds.cache.get(guildId) ||
       await client.guilds.fetch(guildId).catch(() => null);
 
