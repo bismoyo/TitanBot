@@ -12,8 +12,24 @@ function getRoleCooldownKey(guildId, userId) {
     return `rr_cooldown:${guildId}:${userId}`;
 }
 
+function parseRawCooldownValue(raw) {
+    if (!raw) return null;
+    if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (trimmed.startsWith('{')) {
+            try {
+                return JSON.parse(trimmed);
+            } catch {
+                return null;
+            }
+        }
+        return Number(trimmed) || null;
+    }
+    return raw;
+}
+
 async function readCooldownState(client, key) {
-    const raw = await client.db?.get(key).catch(() => null);
+    const raw = parseRawCooldownValue(await client.db?.get(key).catch(() => null));
     if (!raw) return null;
 
     if (typeof raw === 'object' && raw !== null) {
@@ -133,19 +149,32 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         }
 
         const lockedRole = cooldownState?.lockedRoleId
-            ? interaction.guild.roles.cache.get(cooldownState.lockedRoleId)
+            ? (interaction.guild.roles.cache.get(cooldownState.lockedRoleId)
+                ?? await interaction.guild.roles.fetch(cooldownState.lockedRoleId).catch(() => null))
             : null;
 
-        const effectiveHeldRoles = heldPanelRoles.length > 0
-            ? heldPanelRoles
-            : (lockedRole ? [lockedRole] : []);
+        // Jika cooldown masih aktif, role terkunci harus selalu menjadi acuan (termasuk setelah keluar & join ulang)
+        const effectiveHeldRoles = cooldownState && lockedRole
+            ? [lockedRole]
+            : (heldPanelRoles.length > 0 ? heldPanelRoles : (lockedRole ? [lockedRole] : []));
+
+        const hasDifferentSelectionThanLocked = cooldownState && lockedRole
+            ? (
+                selectedRoleIds.length !== 1 ||
+                selectedRoleIds[0] !== lockedRole.id ||
+                !member.roles.cache.has(lockedRole.id)
+            )
+            : false;
 
         const isTryingToChangeRole =
-            effectiveHeldRoles.length > 0 &&
+            hasDifferentSelectionThanLocked ||
             (
-                selectedRoleIds.length !== effectiveHeldRoles.length ||
-                effectiveHeldRoles.some(role => !selectedRoleIds.includes(role.id)) ||
-                selectedRoleIds.some(id => availableRoleIds.includes(id) && !member.roles.cache.has(id))
+                effectiveHeldRoles.length > 0 &&
+                (
+                    selectedRoleIds.length !== effectiveHeldRoles.length ||
+                    effectiveHeldRoles.some(role => !selectedRoleIds.includes(role.id)) ||
+                    selectedRoleIds.some(id => availableRoleIds.includes(id) && !member.roles.cache.has(id))
+                )
             );
 
         if (isTryingToChangeRole) {
@@ -161,9 +190,17 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
 
             const elapsed = Date.now() - cooldownState.lastSwitchAt;
             if (elapsed < ROLE_SWITCH_COOLDOWN_MS) {
-                // Jika member sempat keluar dan join ulang sehingga role awalnya hilang, kembalikan role awalnya
-                if (lockedRole && !member.roles.cache.has(lockedRole.id) && lockedRole.position < botRolePosition) {
-                    await member.roles.add(lockedRole).catch(() => {});
+                if (lockedRole && !lockedRole.managed && lockedRole.position < botRolePosition) {
+                    if (!member.roles.cache.has(lockedRole.id)) {
+                        await member.roles.add(lockedRole).catch(() => {});
+                    }
+                    for (const rId of availableRoleIds) {
+                        if (rId === lockedRole.id) continue;
+                        const extraRole = interaction.guild.roles.cache.get(rId);
+                        if (extraRole && extraRole.position < botRolePosition && member.roles.cache.has(rId)) {
+                            await member.roles.remove(extraRole).catch(() => {});
+                        }
+                    }
                 }
 
                 const unlockAtMs = cooldownState.lastSwitchAt + ROLE_SWITCH_COOLDOWN_MS;
