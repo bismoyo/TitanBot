@@ -14,7 +14,7 @@ import {
 import { getColor } from '../../config/bot.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 
-const PERM_OPTIONS = [
+const PERM_OPTIONS_GROUP_1 = [
   { key: 'ViewChannel', label: 'View Channel', flag: PermissionsBitField.Flags.ViewChannel },
   { key: 'ManageChannels', label: 'Manage Channel', flag: PermissionsBitField.Flags.ManageChannels },
   { key: 'ManageRoles', label: 'Manage Permissions', flag: PermissionsBitField.Flags.ManageRoles },
@@ -24,15 +24,29 @@ const PERM_OPTIONS = [
   { key: 'SendMessagesInThreads', label: 'Send Messages in Threads', flag: PermissionsBitField.Flags.SendMessagesInThreads },
   { key: 'CreatePublicThreads', label: 'Create Public Threads', flag: PermissionsBitField.Flags.CreatePublicThreads },
   { key: 'CreatePrivateThreads', label: 'Create Private Threads', flag: PermissionsBitField.Flags.CreatePrivateThreads },
-  { key: 'ManageThreads', label: 'Manage Threads', flag: PermissionsBitField.Flags.ManageThreads },
-  { key: 'ManageMessages', label: 'Manage Messages', flag: PermissionsBitField.Flags.ManageMessages },
-  { key: 'AttachFiles', label: 'Attach Files', flag: PermissionsBitField.Flags.AttachFiles },
   { key: 'EmbedLinks', label: 'Embed Links', flag: PermissionsBitField.Flags.EmbedLinks },
-  { key: 'ReadMessageHistory', label: 'Read Message History', flag: PermissionsBitField.Flags.ReadMessageHistory },
+  { key: 'AttachFiles', label: 'Attach Files', flag: PermissionsBitField.Flags.AttachFiles },
   { key: 'AddReactions', label: 'Add Reactions', flag: PermissionsBitField.Flags.AddReactions },
-  { key: 'UseApplicationCommands', label: 'Use Application Commands', flag: PermissionsBitField.Flags.UseApplicationCommands },
+  { key: 'UseExternalEmojis', label: 'Use External Emoji', flag: PermissionsBitField.Flags.UseExternalEmojis },
+  { key: 'UseExternalStickers', label: 'Use External Stickers', flag: PermissionsBitField.Flags.UseExternalStickers },
   { key: 'MentionEveryone', label: 'Mention @everyone, @here, All Roles', flag: PermissionsBitField.Flags.MentionEveryone },
 ];
+
+const PERM_OPTIONS_GROUP_2 = [
+  { key: 'ManageMessages', label: 'Manage Messages', flag: PermissionsBitField.Flags.ManageMessages },
+  { key: 'PinMessages', label: 'Pin Messages', flag: PermissionsBitField.Flags.PinMessages },
+  { key: 'BypassSlowmode', label: 'Bypass Slowmode', flag: PermissionsBitField.Flags.BypassSlowmode },
+  { key: 'ManageThreads', label: 'Manage Threads', flag: PermissionsBitField.Flags.ManageThreads },
+  { key: 'ReadMessageHistory', label: 'Read Message History', flag: PermissionsBitField.Flags.ReadMessageHistory },
+  { key: 'SendTTSMessages', label: 'Send Text-to-Speech Messages', flag: PermissionsBitField.Flags.SendTTSMessages },
+  { key: 'SendVoiceMessages', label: 'Send Voice Messages', flag: PermissionsBitField.Flags.SendVoiceMessages },
+  { key: 'CreatePolls', label: 'Create Polls', flag: PermissionsBitField.Flags.CreatePolls },
+  { key: 'UseApplicationCommands', label: 'Use Application Commands', flag: PermissionsBitField.Flags.UseApplicationCommands },
+  { key: 'UseEmbeddedActivities', label: 'Use Activities', flag: PermissionsBitField.Flags.UseEmbeddedActivities },
+  { key: 'UseExternalApps', label: 'Use External Apps', flag: PermissionsBitField.Flags.UseExternalApps },
+];
+
+const ALL_PERM_OPTIONS = [...PERM_OPTIONS_GROUP_1, ...PERM_OPTIONS_GROUP_2];
 
 const STATE_META = {
   allow: { label: 'Allow (✓)', emoji: '✅', value: true },
@@ -55,11 +69,11 @@ function getOverwriteState(channel, roleId, flag) {
 }
 
 function getSelectedPerms(permKeys) {
-  const keys = Array.isArray(permKeys) && permKeys.length > 0 ? permKeys : ['ManageChannels'];
+  const keys = Array.isArray(permKeys) && permKeys.length > 0 ? permKeys : ['ViewChannel'];
   const mapped = keys
-    .map((key) => PERM_OPTIONS.find((p) => p.key === key))
+    .map((key) => ALL_PERM_OPTIONS.find((p) => p.key === key))
     .filter(Boolean);
-  return mapped.length > 0 ? mapped : [PERM_OPTIONS[1]];
+  return mapped.length > 0 ? mapped : [ALL_PERM_OPTIONS[0]];
 }
 
 function buildEmbed(guild, state) {
@@ -87,14 +101,14 @@ function buildEmbed(guild, state) {
             return `• <@&${roleId}> → ${perPermSummary}`;
           })
           .join('\n')
-      : '`Thread tidak memiliki permission overwrite sendiri; izin thread mengikuti parent channel atau ManageThreads.`'
+      : '`Thread tidak memiliki permission overwrite sendiri; izin thread diterapkan ke parent channel.`'
     : '`Pilih channel/thread dan role untuk melihat status permission saat ini.`';
 
   return new EmbedBuilder()
     .setTitle('🛡️ Channel & Thread Permission Bulk Dashboard')
     .setDescription(
       `Atur **satu atau beberapa permission sekaligus** untuk **satu atau beberapa role sekaligus** di **${guild.name}**.\n` +
-      `Mendukung status **Allow (✓)**, **Neutral (/)** , dan **Deny (✗)** untuk channel & thread.`,
+      `Mendukung status **Allow (✓)**, **Neutral (/)** , dan **Deny (✗)** untuk seluruh permission pada menu Channel Permissions.`,
     )
     .setColor(getColor('info'))
     .addFields(
@@ -110,12 +124,12 @@ function buildEmbed(guild, state) {
       },
       {
         name: '3. Permission Terpilih (Multi-Select)',
-        value: permSummary,
+        value: permSummary.slice(0, 1024),
         inline: false,
       },
       {
         name: '4. Role Terpilih (Multi-Role)',
-        value: roleSummary,
+        value: roleSummary.slice(0, 1024),
         inline: false,
       },
       {
@@ -158,12 +172,26 @@ function buildRows(guildId, state) {
     ),
     new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
-        .setCustomId(`cperm_perm_${guildId}`)
-        .setPlaceholder('3. Pilih 1 atau beberapa permission sekaligus...')
+        .setCustomId(`cperm_perm1_${guildId}`)
+        .setPlaceholder('3A. Pilih permission (Channel, Thread, Embed, Emoji)...')
         .setMinValues(1)
-        .setMaxValues(PERM_OPTIONS.length)
+        .setMaxValues(PERM_OPTIONS_GROUP_1.length)
         .addOptions(
-          PERM_OPTIONS.map((p) => ({
+          PERM_OPTIONS_GROUP_1.map((p) => ({
+            label: p.label,
+            value: p.key,
+            default: selectedSet.has(p.key),
+          })),
+        ),
+    ),
+    new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(`cperm_perm2_${guildId}`)
+        .setPlaceholder('3B. Pilih permission (Messages, Polls, Threads, Apps)...')
+        .setMinValues(1)
+        .setMaxValues(PERM_OPTIONS_GROUP_2.length)
+        .addOptions(
+          PERM_OPTIONS_GROUP_2.map((p) => ({
             label: p.label,
             value: p.key,
             default: selectedSet.has(p.key),
@@ -196,7 +224,7 @@ function buildRows(guildId, state) {
 export default {
   data: new SlashCommandBuilder()
     .setName('channelperms')
-    .setDescription('Atur banyak permission & role untuk channel dan thread sekaligus (Allow / Neutral / Deny)'),
+    .setDescription('Atur seluruh permission channel, thread & apps untuk banyak role sekaligus'),
   category: 'Core',
 
   async execute(interaction) {
@@ -215,7 +243,7 @@ export default {
     const state = {
       channelId: interaction.channelId || null,
       roleIds: [],
-      permKeys: ['SendMessagesInThreads', 'CreatePublicThreads'],
+      permKeys: ['ViewChannel'],
       mode: 'deny',
     };
 
@@ -259,8 +287,19 @@ export default {
         return;
       }
 
-      if (comp.customId === `cperm_perm_${guildId}` && comp.isStringSelectMenu()) {
-        state.permKeys = [...new Set(comp.values)];
+      if (comp.customId === `cperm_perm1_${guildId}` && comp.isStringSelectMenu()) {
+        const group1Keys = new Set(PERM_OPTIONS_GROUP_1.map((p) => p.key));
+        const keptFromGroup2 = state.permKeys.filter((k) => !group1Keys.has(k));
+        state.permKeys = [...new Set([...keptFromGroup2, ...comp.values])];
+        await comp.deferUpdate().catch(() => {});
+        await refresh();
+        return;
+      }
+
+      if (comp.customId === `cperm_perm2_${guildId}` && comp.isStringSelectMenu()) {
+        const group2Keys = new Set(PERM_OPTIONS_GROUP_2.map((p) => p.key));
+        const keptFromGroup1 = state.permKeys.filter((k) => !group2Keys.has(k));
+        state.permKeys = [...new Set([...keptFromGroup1, ...comp.values])];
         await comp.deferUpdate().catch(() => {});
         await refresh();
         return;
