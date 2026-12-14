@@ -40,14 +40,6 @@ function isValidHttpUrl(value) {
     }
 }
 
-function getServerFooterIconUrl(guild, client) {
-    return (
-        guild?.iconURL({ extension: 'png', size: 128 }) ||
-        client?.user?.displayAvatarURL({ extension: 'png', size: 128 }) ||
-        undefined
-    );
-}
-
 function buildButtonRow(guildConfig, guildId, disabled = false, panelStatus = null) {
     const dmEnabled = guildConfig.dmOnClose !== false;
     const showRepost = panelStatus?.exists === false && panelStatus?.reason === 'panel_deleted';
@@ -97,60 +89,103 @@ async function persistPanelMessageId(client, guildId, guildConfig, messageId) {
     }
 }
 
-export function buildTicketPanelPayload(config, guild = null, client = null) {
+export function buildTicketPanelPayload(config) {
     const description =
         config.ticketPanelMessage ||
         'Here you can contact our staff team by clicking one of the buttons below. This will open a private ticket channel where you can explain your issue — please provide as much detail as possible so we can assist you efficiently.';
 
-    const footerText = guild
-        ? `${guild.name} • Ticket System`
-        : 'Ticket System';
-    const footerIconUrl = getServerFooterIconUrl(guild, client);
+    const containerComponents = [];
 
-    const embed = new EmbedBuilder()
-        .setColor(config.ticketPanelColor || getColor('info'))
-        .setTitle('🎫 Ticket System')
-        .setDescription(description)
-        .setFooter({
-            text: footerText,
-            iconURL: footerIconUrl,
-        })
-        .setTimestamp();
+    if (isValidHttpUrl(config.ticketPanelBannerUrl)) {
+        containerComponents.push({
+            type: 12, // Media Gallery (Banner)
+            items: [
+                {
+                    media: {
+                        url: config.ticketPanelBannerUrl,
+                    },
+                },
+            ],
+        });
+    }
 
-    const categoryRow = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-            .setCustomId('create_ticket:type:donation')
-            .setLabel(config.ticketButtonDonationLabel || 'Donation')
-            .setEmoji('💎')
-            .setStyle(ButtonStyle.Success),
-        new ButtonBuilder()
-            .setCustomId('create_ticket:type:bug')
-            .setLabel(config.ticketButtonBugLabel || 'Bug')
-            .setEmoji('🐛')
-            .setStyle(ButtonStyle.Primary),
-        new ButtonBuilder()
-            .setCustomId('create_ticket:type:cheat')
-            .setLabel(config.ticketButtonCheatLabel || 'Cheat')
-            .setEmoji('🚨')
-            .setStyle(ButtonStyle.Danger),
+    containerComponents.push(
+        {
+            type: 10, // Text Display
+            content: [
+                '## Ticket System',
+                description,
+                '',
+                '-# Opening tickets without a valid reason may result in a warning.',
+            ].join('\n'),
+        },
+        {
+            type: 14, // Separator (garis pemisah tipis selalu tampil seperti guildMemberAdd)
+            divider: true,
+            spacing: 1,
+        },
     );
 
-    const rows = [categoryRow];
-
     if (isValidHttpUrl(config.ticketPanelWebUrl)) {
-        rows.push(
-            new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setLabel('Known Issues')
-                    .setURL(config.ticketPanelWebUrl)
-                    .setStyle(ButtonStyle.Link),
-            ),
+        containerComponents.push(
+            {
+                type: 9, // Section (Teks + Tombol Link Kanan)
+                components: [
+                    {
+                        type: 10,
+                        content: 'Solve common problems instantly before opening a ticket.',
+                    },
+                ],
+                accessory: {
+                    type: ComponentType.Button,
+                    style: ButtonStyle.Link,
+                    label: 'Known Issues',
+                    url: config.ticketPanelWebUrl,
+                },
+            },
+            {
+                type: 14, // Separator pemisah sebelum tombol kategori
+                divider: true,
+                spacing: 1,
+            },
         );
     }
 
+    containerComponents.push({
+        type: ComponentType.ActionRow,
+        components: [
+            {
+                type: ComponentType.Button,
+                style: ButtonStyle.Success, // Hijau
+                label: config.ticketButtonDonationLabel || 'Donation',
+                emoji: { name: '💎' },
+                custom_id: 'create_ticket:type:donation',
+            },
+            {
+                type: ComponentType.Button,
+                style: ButtonStyle.Primary, // Biru
+                label: config.ticketButtonBugLabel || 'Bug',
+                emoji: { name: '🐛' },
+                custom_id: 'create_ticket:type:bug',
+            },
+            {
+                type: ComponentType.Button,
+                style: ButtonStyle.Danger, // Merah
+                label: config.ticketButtonCheatLabel || 'Cheat',
+                emoji: { name: '🚨' },
+                custom_id: 'create_ticket:type:cheat',
+            },
+        ],
+    });
+
     return {
-        embeds: [embed],
-        components: rows,
+        flags: 1 << 15, // MessageFlags.IsComponentsV2
+        components: [
+            {
+                type: 17, // Container
+                components: containerComponents,
+            },
+        ],
     };
 }
 
@@ -164,17 +199,7 @@ async function repostTicketPanel(client, guild, guildConfig, guildId) {
         );
     }
 
-    if (isValidHttpUrl(guildConfig.ticketPanelBannerUrl)) {
-        await channel.send({
-            embeds: [
-                new EmbedBuilder()
-                    .setColor(guildConfig.ticketPanelColor || getColor('info'))
-                    .setImage(guildConfig.ticketPanelBannerUrl),
-            ],
-        });
-    }
-
-    const sentPanel = await channel.send(buildTicketPanelPayload(guildConfig, guild, client));
+    const sentPanel = await channel.send(buildTicketPanelPayload(guildConfig));
 
     await persistPanelMessageId(client, guildId, guildConfig, sentPanel.id);
     return sentPanel;
@@ -317,7 +342,9 @@ function buildSelectMenu(guildId) {
 }
 
 async function refreshDashboard(rootInteraction, guildConfig, guildId, client) {
-    const panelStatus = client ? await getTicketPanelStatus(client, rootInteraction.guild, guildConfig) : null;
+    const panelStatus = client
+        ? await getTicketPanelStatus(client, rootInteraction.guild, guildConfig)
+        : null;
     const ticketStats = client ? await getGuildTicketStats(guildId) : null;
 
     if (panelStatus?.recoveredId) {
@@ -326,7 +353,6 @@ async function refreshDashboard(rootInteraction, guildConfig, guildId, client) {
 
     const buttonRow = buildButtonRow(guildConfig, guildId, false, panelStatus);
     const selectRow = new ActionRowBuilder().addComponents(buildSelectMenu(guildId));
-
     await InteractionHelper.safeEditReply(rootInteraction, {
         embeds: [buildDashboardEmbed(guildConfig, rootInteraction.guild, panelStatus, ticketStats)],
         components: [buttonRow, selectRow],
@@ -342,7 +368,7 @@ async function updateLivePanel(client, guild, config, guildId) {
         }
         if (!panelStatus.exists || !panelStatus.message) return false;
 
-        await panelStatus.message.edit(buildTicketPanelPayload(config, guild, client));
+        await panelStatus.message.edit(buildTicketPanelPayload(config));
         return true;
     } catch (error) {
         logger.warn('Failed to update live ticket panel:', error.message);
@@ -352,7 +378,6 @@ async function updateLivePanel(client, guild, config, guildId) {
 
 export default {
     prefixOnly: false,
-
     async execute(interaction, config, client) {
         try {
             const guildId = interaction.guild.id;
@@ -372,6 +397,7 @@ export default {
             }
 
             const ticketStats = await getGuildTicketStats(guildId);
+
             const selectRow = new ActionRowBuilder().addComponents(buildSelectMenu(guildId));
             const buttonRow = buildButtonRow(guildConfig, guildId, false, panelStatus);
 
@@ -462,7 +488,7 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
                     .setStyle(TextInputStyle.Paragraph)
                     .setValue(
                         guildConfig.ticketPanelMessage ||
-                        'Click the button below to create a support ticket.',
+                            'Click the button below to create a support ticket.',
                     )
                     .setMaxLength(2000)
                     .setMinLength(1)
@@ -475,7 +501,8 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
 
     const submitted = await selectInteraction
         .awaitModalSubmit({
-            filter: i => i.customId === 'ticket_cfg_panel_msg' && i.user.id === selectInteraction.user.id,
+            filter: i =>
+                i.customId === 'ticket_cfg_panel_msg' && i.user.id === selectInteraction.user.id,
             time: 120_000,
         })
         .catch(() => null);
@@ -492,7 +519,11 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
         embeds: [
             successEmbed(
                 '✅ Panel Message Updated',
-                `The panel message has been updated.${panelUpdated ? '\nThe live ticket panel has also been refreshed.' : '\n> **Note:** The live panel could not be located. Use **Repost Panel** on the dashboard to restore it.'}`,
+                `The panel message has been updated.${
+                    panelUpdated
+                        ? '\nThe live ticket panel has also been refreshed.'
+                        : '\n> **Note:** The live panel could not be located. Use **Repost Panel** on the dashboard to restore it.'
+                }`,
             ),
         ],
         flags: MessageFlags.Ephemeral,
@@ -503,6 +534,7 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
 
 async function handlePanelBannerUpload(selectInteraction, rootInteraction, guildConfig, guildId, client) {
     const modalId = 'ticket_cfg_panel_banner_file';
+
     await selectInteraction.showModal({
         custom_id: modalId,
         title: 'Set Ticket Banner Image',
@@ -532,7 +564,8 @@ async function handlePanelBannerUpload(selectInteraction, rootInteraction, guild
     if (!submitted) return;
 
     const uploadedCollection = submitted.fields?.getUploadedFiles?.('banner_file_upload');
-    const resolvedAttachments = submitted.data?.resolved?.attachments ?? submitted.resolved?.attachments;
+    const resolvedAttachments =
+        submitted.data?.resolved?.attachments ?? submitted.resolved?.attachments;
 
     let attachment = null;
     if (uploadedCollection && typeof uploadedCollection.first === 'function') {
@@ -570,7 +603,11 @@ async function handlePanelBannerUpload(selectInteraction, rootInteraction, guild
         embeds: [
             successEmbed(
                 '✅ Banner Image Updated',
-                `Banner berhasil dipasang dari file **${attachment.name || 'banner'}**.${panelUpdated ? '\nPanel ticket live sudah ikut diperbarui.' : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'}`,
+                `Banner berhasil dipasang dari file **${attachment.name || 'banner'}**.${
+                    panelUpdated
+                        ? '\nPanel ticket live sudah ikut diperbarui.'
+                        : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
+                }`,
             ).setImage(attachment.url),
         ],
         flags: MessageFlags.Ephemeral,
@@ -600,7 +637,8 @@ async function handlePanelWeb(selectInteraction, rootInteraction, guildConfig, g
 
     const submitted = await selectInteraction
         .awaitModalSubmit({
-            filter: i => i.customId === 'ticket_cfg_panel_web' && i.user.id === selectInteraction.user.id,
+            filter: i =>
+                i.customId === 'ticket_cfg_panel_web' && i.user.id === selectInteraction.user.id,
             time: 120_000,
         })
         .catch(() => null);
@@ -608,6 +646,7 @@ async function handlePanelWeb(selectInteraction, rootInteraction, guildConfig, g
     if (!submitted) return;
 
     const newUrl = submitted.fields.getTextInputValue('panel_web_input').trim();
+
     if (newUrl && !isValidHttpUrl(newUrl)) {
         await replyUserError(submitted, {
             type: ErrorTypes.VALIDATION,
@@ -625,7 +664,11 @@ async function handlePanelWeb(selectInteraction, rootInteraction, guildConfig, g
         embeds: [
             successEmbed(
                 '✅ Website URL Updated',
-                `${newUrl ? `Website URL diubah menjadi:\n${newUrl}` : 'Website URL telah dihapus.'}${panelUpdated ? '\n\nPanel ticket live sudah ikut diperbarui.' : '\n\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'}`,
+                `${newUrl ? `Website URL diubah menjadi:\n${newUrl}` : 'Website URL telah dihapus.'}${
+                    panelUpdated
+                        ? '\n\nPanel ticket live sudah ikut diperbarui.'
+                        : '\n\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
+                }`,
             ),
         ],
         flags: MessageFlags.Ephemeral,
@@ -685,7 +728,11 @@ async function handleSingleButtonLabel(selectInteraction, rootInteraction, guild
         embeds: [
             successEmbed(
                 '✅ Button Label Updated',
-                `Label tombol **${meta.defaultLabel}** diubah menjadi \`${newLabel}\`.${panelUpdated ? '\nPanel ticket live sudah ikut diperbarui.' : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'}`,
+                `Label tombol **${meta.defaultLabel}** diubah menjadi \`${newLabel}\`.${
+                    panelUpdated
+                        ? '\nPanel ticket live sudah ikut diperbarui.'
+                        : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
+                }`,
             ),
         ],
         flags: MessageFlags.Ephemeral,
@@ -719,7 +766,8 @@ async function handleStaffRole(selectInteraction, rootInteraction, guildConfig, 
 
     const roleCollector = rootInteraction.channel.createMessageComponentCollector({
         componentType: ComponentType.RoleSelect,
-        filter: i => i.user.id === selectInteraction.user.id && i.customId === 'ticket_cfg_staff_role',
+        filter: i =>
+            i.user.id === selectInteraction.user.id && i.customId === 'ticket_cfg_staff_role',
         time: 60_000,
         max: 1,
     });
@@ -727,6 +775,7 @@ async function handleStaffRole(selectInteraction, rootInteraction, guildConfig, 
     roleCollector.on('collect', async roleInteraction => {
         await roleInteraction.deferUpdate();
         const role = roleInteraction.roles.first();
+
         guildConfig.ticketStaffRoleId = role.id;
         await setGuildConfig(client, guildId, guildConfig);
 
@@ -772,7 +821,8 @@ async function handleOpenCategory(selectInteraction, rootInteraction, guildConfi
 
     const catCollector = rootInteraction.channel.createMessageComponentCollector({
         componentType: ComponentType.ChannelSelect,
-        filter: i => i.user.id === selectInteraction.user.id && i.customId === 'ticket_cfg_open_cat',
+        filter: i =>
+            i.user.id === selectInteraction.user.id && i.customId === 'ticket_cfg_open_cat',
         time: 60_000,
         max: 1,
     });
@@ -780,6 +830,7 @@ async function handleOpenCategory(selectInteraction, rootInteraction, guildConfi
     catCollector.on('collect', async catInteraction => {
         await catInteraction.deferUpdate();
         const category = catInteraction.channels.first();
+
         guildConfig.ticketCategoryId = category.id;
         await setGuildConfig(client, guildId, guildConfig);
 
@@ -830,7 +881,8 @@ async function handleClosedCategory(selectInteraction, rootInteraction, guildCon
 
     const catCollector = rootInteraction.channel.createMessageComponentCollector({
         componentType: ComponentType.ChannelSelect,
-        filter: i => i.user.id === selectInteraction.user.id && i.customId === 'ticket_cfg_closed_cat',
+        filter: i =>
+            i.user.id === selectInteraction.user.id && i.customId === 'ticket_cfg_closed_cat',
         time: 60_000,
         max: 1,
     });
@@ -838,6 +890,7 @@ async function handleClosedCategory(selectInteraction, rootInteraction, guildCon
     catCollector.on('collect', async catInteraction => {
         await catInteraction.deferUpdate();
         const category = catInteraction.channels.first();
+
         guildConfig.ticketClosedCategoryId = category.id;
         await setGuildConfig(client, guildId, guildConfig);
 
@@ -886,7 +939,8 @@ async function handleMaxTickets(selectInteraction, rootInteraction, guildConfig,
 
     const submitted = await selectInteraction
         .awaitModalSubmit({
-            filter: i => i.customId === 'ticket_cfg_max_tickets' && i.user.id === selectInteraction.user.id,
+            filter: i =>
+                i.customId === 'ticket_cfg_max_tickets' && i.user.id === selectInteraction.user.id,
             time: 120_000,
         })
         .catch(() => null);
@@ -922,6 +976,7 @@ async function handleMaxTickets(selectInteraction, rootInteraction, guildConfig,
 
 async function handleDmOnClose(btnInteraction, rootInteraction, guildConfig, guildId, client) {
     await btnInteraction.deferUpdate();
+
     const newState = guildConfig.dmOnClose === false;
     guildConfig.dmOnClose = newState;
     await setGuildConfig(client, guildId, guildConfig);
@@ -969,6 +1024,7 @@ async function handleLogsChannel(selectInteraction, rootInteraction, guildConfig
     collector.on('collect', async channelInteraction => {
         await channelInteraction.deferUpdate();
         const channel = channelInteraction.channels.first();
+
         guildConfig.ticketLogsChannelId = channel.id;
         await setGuildConfig(client, guildId, guildConfig);
 
@@ -1004,28 +1060,29 @@ async function handleTranscriptChannel(selectInteraction, rootInteraction, guild
             new EmbedBuilder()
                 .setTitle('📜 Select Transcript Channel')
                 .setDescription('Choose where auto-generated transcripts will be sent when tickets are deleted.')
-                .setColor(getColor('info')),
+                .setColor(getColor('info'))
         ],
         components: [new ActionRowBuilder().addComponents(channelSelect)],
-        flags: MessageFlags.Ephemeral,
+        flags: MessageFlags.Ephemeral
     });
 
     const collector = rootInteraction.channel.createMessageComponentCollector({
         componentType: ComponentType.ChannelSelect,
         filter: i => i.user.id === selectInteraction.user.id && i.customId === 'ticket_cfg_transcript_channel',
         time: 60_000,
-        max: 1,
+        max: 1
     });
 
     collector.on('collect', async channelInteraction => {
         await channelInteraction.deferUpdate();
         const channel = channelInteraction.channels.first();
+
         guildConfig.ticketTranscriptChannelId = channel.id;
         await setGuildConfig(client, guildId, guildConfig);
 
         await channelInteraction.followUp({
             embeds: [successEmbed('Transcript Channel Updated', `Transcripts will be sent to ${channel}`)],
-            flags: MessageFlags.Ephemeral,
+            flags: MessageFlags.Ephemeral
         });
 
         await refreshDashboard(rootInteraction, guildConfig, guildId, client);
@@ -1064,7 +1121,8 @@ async function handleCheckUser(selectInteraction, rootInteraction, guildConfig, 
 
     const userCollector = rootInteraction.channel.createMessageComponentCollector({
         componentType: ComponentType.UserSelect,
-        filter: i => i.user.id === selectInteraction.user.id && i.customId === 'ticket_cfg_check_user',
+        filter: i =>
+            i.user.id === selectInteraction.user.id && i.customId === 'ticket_cfg_check_user',
         time: 60_000,
         max: 1,
     });
@@ -1082,8 +1140,10 @@ async function handleCheckUser(selectInteraction, rootInteraction, guildConfig, 
                     .setTitle(`Ticket Check — ${targetUser.username}`)
                     .setDescription(
                         `**Open Tickets:** ${openCount} / ${maxTickets}\n` +
-                        `**Remaining:** ${Math.max(0, maxTickets - openCount)}\n\n` +
-                        (atLimit ? '⚠️ This user has reached their ticket limit.' : '✅ This user can still open more tickets.'),
+                            `**Remaining:** ${Math.max(0, maxTickets - openCount)}\n\n` +
+                            (atLimit
+                                ? '⚠️ This user has reached their ticket limit.'
+                                : '✅ This user can still open more tickets.'),
                     )
                     .setColor(atLimit ? getColor('error') : getColor('success'))
                     .setThumbnail(targetUser.displayAvatarURL({ size: 64 }))
@@ -1122,7 +1182,9 @@ async function handleRepostPanel(btnInteraction, rootInteraction, guildConfig, g
         embeds: [
             successEmbed(
                 'Panel Reposted',
-                `A new ticket panel was posted in <#${guildConfig.ticketPanelChannelId}>.${sentPanel.url ? `\n[Open panel message](${sentPanel.url})` : ''}`,
+                `A new ticket panel was posted in <#${guildConfig.ticketPanelChannelId}>.${
+                    sentPanel.url ? `\n[Open panel message](${sentPanel.url})` : ''
+                }`,
             ),
         ],
         flags: MessageFlags.Ephemeral,
@@ -1144,8 +1206,8 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
                     .setPlaceholder('DELETE')
                     .setMaxLength(6)
                     .setMinLength(6)
-                    .setRequired(true),
-            ),
+                    .setRequired(true)
+            )
         );
 
     await btnInteraction.showModal(deleteModal);
@@ -1163,11 +1225,9 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
     }
 
     const confirmation = submitted.fields.getTextInputValue('delete_confirmation').trim();
+
     if (confirmation !== 'DELETE') {
-        await replyUserError(submitted, {
-            type: ErrorTypes.UNKNOWN,
-            message: 'You must type "DELETE" exactly to confirm deletion.',
-        });
+        await replyUserError(submitted, { type: ErrorTypes.UNKNOWN, message: 'You must type "DELETE" exactly to confirm deletion.' });
         await refreshDashboard(rootInteraction, guildConfig, guildId, client);
         return;
     }
@@ -1201,7 +1261,9 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
                 } else {
                     const messages = await panelChannel.messages.fetch({ limit: 50 }).catch(() => null);
                     if (messages) {
-                        const found = messages.find(m => m.author.id === client.user.id && messageHasButtonCustomId(m, 'create_ticket'));
+                        const found = messages.find(
+                            m => m.author.id === client.user.id && messageHasButtonCustomId(m, 'create_ticket'),
+                        );
                         if (found) await found.delete().catch(() => {});
                     }
                 }
@@ -1214,7 +1276,10 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
     try {
         const { pgConfig } = await import('../../../config/database/postgres.js');
         if (client.db?.db?.pool && typeof client.db.db.isAvailable === 'function' && client.db.db.isAvailable()) {
-            await client.db.db.pool.query(`DELETE FROM ${pgConfig.tables.tickets} WHERE guild_id = $1`, [guildId]);
+            await client.db.db.pool.query(
+                `DELETE FROM ${pgConfig.tables.tickets} WHERE guild_id = $1`,
+                [guildId]
+            );
         }
     } catch (ticketDeleteError) {
         logger.warn('Could not clear ticket records from database:', ticketDeleteError.message);
@@ -1223,7 +1288,6 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
     for (const key of keysToDelete) {
         delete guildConfig[key];
     }
-
     await setGuildConfig(client, guildId, guildConfig);
 
     await submitted.followUp({
