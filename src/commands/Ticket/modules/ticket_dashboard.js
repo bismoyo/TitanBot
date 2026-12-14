@@ -526,19 +526,68 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
 }
 
 async function handlePanelBannerUpload(selectInteraction, rootInteraction, guildConfig, guildId, client) {
-    await selectInteraction.deferUpdate();
+    const modalId = 'ticket_cfg_panel_banner_file';
 
-    await selectInteraction.followUp({
+    await selectInteraction.showModal({
+        custom_id: modalId,
+        title: 'Set Ticket Banner Image',
+        components: [
+            {
+                type: 18, // Label
+                label: 'Upload banner image file',
+                description: 'Drop file here or browse (.png, .jpg, .gif, .webp)',
+                component: {
+                    type: 19, // FileUpload
+                    custom_id: 'banner_file_upload',
+                    min_values: 1,
+                    max_values: 1,
+                    required: true,
+                },
+            },
+        ],
+    });
+
+    const submitted = await selectInteraction
+        .awaitModalSubmit({
+            filter: i => i.customId === modalId && i.user.id === selectInteraction.user.id,
+            time: 120_000,
+        })
+        .catch(() => null);
+
+    if (!submitted) return;
+
+    const attachmentsMap = submitted.fields?.getUploadedFiles?.('banner_file_upload') ?? submitted.resolved?.attachments;
+    const attachment = attachmentsMap?.first?.() ?? (attachmentsMap ? [...attachmentsMap.values()][0] : null);
+
+    if (!attachment?.url) {
+        await replyUserError(submitted, {
+            type: ErrorTypes.VALIDATION,
+            message: 'File gambar tidak terbaca. Pastikan kamu mengunggah file gambar yang valid.',
+        });
+        return;
+    }
+
+    guildConfig.ticketPanelBannerUrl = attachment.url;
+    await setGuildConfig(client, guildId, guildConfig);
+
+    const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
+
+    await submitted.reply({
         embeds: [
-            new EmbedBuilder()
-                .setTitle('📤 Upload Banner Image')
-                .setDescription(
-                    'Silakan **kirim/upload file gambar** (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) di channel ini dalam **60 detik**.\n\nKetik `cancel` untuk membatalkan.',
-                )
-                .setColor(getColor('info')),
+            successEmbed(
+                '✅ Banner Image Updated',
+                `Banner berhasil dipasang dari file **${attachment.name || 'banner'}**.${
+                    panelUpdated
+                        ? '\nPanel ticket live sudah ikut diperbarui.'
+                        : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
+                }`,
+            ).setImage(attachment.url),
         ],
         flags: MessageFlags.Ephemeral,
     });
+
+    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+}
 
     const msgCollector = rootInteraction.channel.createMessageCollector({
         filter: m => m.author.id === selectInteraction.user.id,
