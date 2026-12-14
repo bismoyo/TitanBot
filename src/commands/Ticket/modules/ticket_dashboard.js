@@ -89,7 +89,7 @@ async function persistPanelMessageId(client, guildId, guildConfig, messageId) {
     }
 }
 
-export function buildTicketPanelPayload(config) {
+export function export function buildTicketPanelPayload(config) {
     const description =
         config.ticketPanelMessage ||
         'Here you can contact our staff team by clicking one of the buttons below. This will open a private ticket channel where you can explain your issue — please provide as much detail as possible so we can assist you efficiently.';
@@ -109,23 +109,25 @@ export function buildTicketPanelPayload(config) {
         });
     }
 
-    containerComponents.push({
-        type: 10, // Text Display
-        content: [
-            '## Ticket System',
-            description,
-            '',
-            '-# Opening tickets without a valid reason may result in a warning.',
-        ].join('\n'),
-    });
+    containerComponents.push(
+        {
+            type: 10, // Text Display
+            content: [
+                '## Ticket System',
+                description,
+                '',
+                '-# Opening tickets without a valid reason may result in a warning.',
+            ].join('\n'),
+        },
+        {
+            type: 14, // Separator (garis pemisah tipis selalu tampil seperti guildMemberAdd)
+            divider: true,
+            spacing: 1,
+        },
+    );
 
     if (isValidHttpUrl(config.ticketPanelWebUrl)) {
         containerComponents.push(
-            {
-                type: 14, // Separator
-                divider: true,
-                spacing: 1,
-            },
             {
                 type: 9, // Section (Teks + Tombol Link Kanan)
                 components: [
@@ -140,6 +142,11 @@ export function buildTicketPanelPayload(config) {
                     label: 'Known Issues',
                     url: config.ticketPanelWebUrl,
                 },
+            },
+            {
+                type: 14, // Separator pemisah sebelum tombol kategori
+                divider: true,
+                spacing: 1,
             },
         );
     }
