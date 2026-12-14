@@ -17,6 +17,8 @@ import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inv
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 
+const ROLE_SWITCH_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 jam
+
 const WELCOME_SOCIAL_LINKS = {
   welcome_link_website: {
     title: 'Website',
@@ -40,6 +42,73 @@ function getServerFooterIconUrl(guild, client) {
   );
 }
 
+function getRoleCooldownKey(guildId, userId) {
+  return `rr_cooldown:${guildId}:${userId}`;
+}
+
+async function readCooldownState(client, key) {
+  const raw = await client.db?.get(key).catch(() => null);
+  if (!raw) return null;
+
+  if (typeof raw === 'object' && raw !== null) {
+    const ts = Number(raw.lastSwitchAt) || 0;
+    if (ts <= 0) return null;
+    return {
+      lastSwitchAt: ts,
+      lockedRoleId: raw.lockedRoleId || null,
+      lockedRoleName: raw.lockedRoleName || null,
+    };
+  }
+
+  const ts = Number(raw) || 0;
+  if (ts <= 0) return null;
+  return {
+    lastSwitchAt: ts,
+    lockedRoleId: null,
+    lockedRoleName: null,
+  };
+}
+
+async function restoreFactionRoleOnJoin(member, client) {
+  try {
+    if (!member?.guild || member.user?.bot) return;
+
+    const dbClient = client || member.client;
+    const cooldownKey = getRoleCooldownKey(member.guild.id, member.id);
+    const state = await readCooldownState(dbClient, cooldownKey);
+    if (!state) return;
+
+    const elapsed = Date.now() - state.lastSwitchAt;
+    if (elapsed >= ROLE_SWITCH_COOLDOWN_MS) {
+      await dbClient.db?.delete?.(cooldownKey).catch(() => {});
+      return;
+    }
+
+    if (!state.lockedRoleId) return;
+
+    const me = member.guild.members.me ?? await member.guild.members.fetchMe().catch(() => null);
+    if (!me || !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+      logger.warn(`guildMemberAdd: Missing ManageRoles permission in guild ${member.guild.id}`);
+      return;
+    }
+
+    const role = member.guild.roles.cache.get(state.lockedRoleId)
+      ?? await member.guild.roles.fetch(state.lockedRoleId).catch(() => null);
+
+    if (!role || role.managed || role.position >= me.roles.highest.position) {
+      logger.warn(`guildMemberAdd: Cannot restore role ${state.lockedRoleId} in guild ${member.guild.id}`);
+      return;
+    }
+
+    if (!member.roles.cache.has(role.id)) {
+      await member.roles.add(role, 'Restore faction role during active 24h switch cooldown');
+      logger.info(`Restored role ${role.name} (${role.id}) for returning member ${member.user.tag} in guild ${member.guild.id}`);
+    }
+  } catch (error) {
+    logger.warn('Error restoring faction role on member join:', error);
+  }
+}
+
 export default {
   name: Events.GuildMemberAdd,
   once: false,
@@ -48,6 +117,8 @@ export default {
     try {
       const { guild, user } = member;
       const footerIconUrl = getServerFooterIconUrl(guild, member.client);
+
+      await restoreFactionRoleOnJoin(member, member.client);
 
       const config = await getGuildConfig(member.client, guild.id);
       const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
