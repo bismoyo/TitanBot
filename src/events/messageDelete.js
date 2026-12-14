@@ -9,9 +9,8 @@ const MAX_LOGGED_MESSAGE_CONTENT_LENGTH = 1024;
 function shouldSkipMessageDeleteLog(message) {
   if (!message || !message.guild) return true;
   if (message.author?.bot) return true;
-  if (typeof message.content === 'string' && message.content.trim().startsWith('/')) {
-    return true;
-  }
+  if (!message.content || !message.content.trim()) return true;
+  if (message.content.trim().startsWith('/')) return true;
   return false;
 }
 
