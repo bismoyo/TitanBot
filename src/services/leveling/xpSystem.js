@@ -1,9 +1,43 @@
 // xpSystem.js
 
+import { EmbedBuilder } from 'discord.js';
+import { getColor } from '../../config/bot.js';
 import { logger } from '../../utils/logger.js';
 import { getLevelingConfig, getXpForLevel, getUserLevelData, saveUserLevelData } from './leveling.js';
 import { Mutex } from '../../utils/mutex.js';
 import { wrapServiceBoundary } from '../../utils/errorHandler.js';
+
+function buildProgressBar(current, needed, length = 10) {
+  const safeNeeded = Math.max(1, Number(needed) || 1);
+  const ratio = Math.max(0, Math.min(1, (Number(current) || 0) / safeNeeded));
+  const filled = Math.round(ratio * length);
+  const empty = Math.max(0, length - filled);
+  const percent = Math.floor(ratio * 100);
+  return `${'▓'.repeat(filled)}${'░'.repeat(empty)} **${percent}%**`;
+}
+
+function resolveRewardRoleText(guild, member, roleRewards, currentLevel) {
+  if (!roleRewards || typeof roleRewards !== 'object') return '`None`';
+
+  if (roleRewards[currentLevel]) {
+    const exactRole = guild.roles.cache.get(roleRewards[currentLevel]);
+    if (exactRole) return exactRole.toString();
+  }
+
+  const eligibleLevels = Object.keys(roleRewards)
+    .map((lvl) => Number(lvl))
+    .filter((lvl) => !Number.isNaN(lvl) && lvl <= currentLevel)
+    .sort((a, b) => b - a);
+
+  for (const lvl of eligibleLevels) {
+    const role = guild.roles.cache.get(roleRewards[lvl]);
+    if (role && member.roles.cache.has(role.id)) {
+      return role.toString();
+    }
+  }
+
+  return '`None`';
+}
 
 /**
  * Award XP to a member. Returns null when XP is skipped (disabled/invalid amount).
@@ -30,11 +64,13 @@ export const addXp = wrapServiceBoundary(async function addXp(client, guild, mem
 
     let xpNeededForNextLevel = getXpForLevel(levelData.level);
     let didLevelUp = false;
+    let totalXpEarnedInCall = 0;
 
     while (levelData.xp >= xpNeededForNextLevel && levelData.level < 1000) {
       levelData.xp -= xpNeededForNextLevel;
       levelData.level += 1;
       didLevelUp = true;
+      totalXpEarnedInCall += xpToAdd;
       xpNeededForNextLevel = getXpForLevel(levelData.level);
 
       logger.info(`🎉 ${member.user.tag} leveled up to level ${levelData.level} in ${guild.name}`);
@@ -45,7 +81,10 @@ export const addXp = wrapServiceBoundary(async function addXp(client, guild, mem
     }
 
     if (didLevelUp && config.announceLevelUp) {
-      await sendLevelUpAnnouncement(guild, member, levelData, config);
+      await sendLevelUpAnnouncement(guild, member, levelData, config, {
+        xpEarned: totalXpEarnedInCall || xpToAdd,
+        xpNeeded: xpNeededForNextLevel,
+      });
     }
 
     await saveUserLevelData(client, guild.id, member.user.id, levelData);
@@ -84,7 +123,7 @@ async function awardRoleReward(guild, member, roleId, level) {
   }
 }
 
-async function sendLevelUpAnnouncement(guild, member, levelData, config) {
+async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = {}) {
   try {
     if (!config.levelUpChannel) {
       return;
@@ -104,13 +143,72 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config) {
       return;
     }
 
-    const message = config.levelUpMessage
-      .replace(/{user}/g, member.toString())
-      .replace(/{level}/g, levelData.level)
-      .replace(/{xp}/g, levelData.xp)
-      .replace(/{xpNeeded}/g, getXpForLevel(levelData.level + 1));
+    const xpNeeded = meta.xpNeeded || getXpForLevel(levelData.level);
+    const xpEarned = meta.xpEarned ?? 0;
+    const rewardRoleText = resolveRewardRoleText(guild, member, config.roleRewards, levelData.level);
+    const avatarUrl = member.user.displayAvatarURL({ size: 256, extension: 'png' });
+    const guildIconUrl = guild.iconURL({ size: 128, extension: 'png' }) || undefined;
 
-    await levelUpChannel.send(message).catch((error) => {
+    const customHeadline = config.levelUpMessage
+      ? config.levelUpMessage
+          .replace(/{user}/g, member.toString())
+          .replace(/{level}/g, String(levelData.level))
+          .replace(/{xp}/g, String(levelData.xp))
+          .replace(/{xpNeeded}/g, String(xpNeeded))
+      : `${member.toString()} reached Level ${levelData.level}!`;
+
+    const embed = new EmbedBuilder()
+      .setColor(getColor('info'))
+      .setDescription(
+        `🎉 **LEVEL UP!**\n` +
+        `${customHeadline}\n\n` +
+        `**CONGRATULATIONS!**`,
+      )
+      .setThumbnail(avatarUrl)
+      .addFields(
+        {
+          name: '👤 Member',
+          value: member.toString(),
+          inline: true,
+        },
+        {
+          name: '⭐ Level',
+          value: `**${levelData.level}**`,
+          inline: true,
+        },
+        {
+          name: '🎖️ Role',
+          value: rewardRoleText,
+          inline: true,
+        },
+        {
+          name: '✨ XP Earned',
+          value: `+${xpEarned} XP`,
+          inline: true,
+        },
+        {
+          name: '📊 Current XP',
+          value: `**${levelData.xp} / ${xpNeeded} XP**`,
+          inline: true,
+        },
+        {
+          name: '💬 XP Source',
+          value: 'Chat',
+          inline: true,
+        },
+        {
+          name: '📈 Progress',
+          value: buildProgressBar(levelData.xp, xpNeeded, 10),
+          inline: false,
+        },
+      )
+      .setFooter({
+        text: `${guild.name} • Level System`,
+        iconURL: guildIconUrl,
+      })
+      .setTimestamp();
+
+    await levelUpChannel.send({ embeds: [embed] }).catch((error) => {
       logger.error(`Failed to send level up message in channel ${levelUpChannel.id}:`, error);
     });
   } catch (error) {
