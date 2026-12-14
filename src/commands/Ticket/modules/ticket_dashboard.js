@@ -498,7 +498,7 @@ async function handleSingleButtonLabel(selectInteraction, rootInteraction, guild
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
                     .setCustomId('btn_label_input')
-                    .setLabel(`Button Label (max 80 characters)`)
+                    .setLabel('Button Label (max 80 characters)')
                     .setStyle(TextInputStyle.Short)
                     .setValue(currentVal)
                     .setMaxLength(80)
@@ -533,44 +533,6 @@ async function handleSingleButtonLabel(selectInteraction, rootInteraction, guild
                     panelUpdated
                         ? '\nPanel ticket live sudah ikut diperbarui.'
                         : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
-                }`,
-            ),
-        ],
-        flags: MessageFlags.Ephemeral,
-    });
-
-    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
-}
-
-    const submitted = await selectInteraction
-        .awaitModalSubmit({
-            filter: i =>
-                i.customId === 'ticket_cfg_btn_label' && i.user.id === selectInteraction.user.id,
-            time: 120_000,
-        })
-        .catch(() => null);
-
-    if (!submitted) return;
-
-    const newDonation = submitted.fields.getTextInputValue('btn_donation_input').trim();
-    const newBug = submitted.fields.getTextInputValue('btn_bug_input').trim();
-    const newCheat = submitted.fields.getTextInputValue('btn_cheat_input').trim();
-
-    guildConfig.ticketButtonDonationLabel = newDonation;
-    guildConfig.ticketButtonBugLabel = newBug;
-    guildConfig.ticketButtonCheatLabel = newCheat;
-    await setGuildConfig(client, guildId, guildConfig);
-
-    const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
-
-    await submitted.reply({
-        embeds: [
-            successEmbed(
-                '✅ Button Labels Updated',
-                `Button labels changed to:\n• **Button 1:** \`${newDonation}\`\n• **Button 2:** \`${newBug}\`\n• **Button 3:** \`${newCheat}\`${
-                    panelUpdated
-                        ? '\n\nThe live ticket panel buttons have also been updated.'
-                        : '\n\n> **Note:** The live panel could not be located. Use **Repost Panel** on the dashboard to restore it.'
                 }`,
             ),
         ],
