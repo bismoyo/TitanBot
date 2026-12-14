@@ -7,10 +7,17 @@ import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
 import { getReactionRoleMessage } from '../../services/reactionRoleService.js';
 
 const ROLE_SWITCH_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 jam
-const ACCRETIA_ROLE_NAME = 'accretia';
+const ACCRETIA_ROLE_ID = ''; // Opsional: isi Role ID Accretia jika ingin mencocokkan ID langsung
+const ACCRETIA_ROLE_KEYWORD = 'accretia';
 
 function getRoleCooldownKey(guildId, userId) {
     return `rr_cooldown:${guildId}:${userId}`;
+}
+
+function isAccretiaRole(role) {
+    if (!role) return false;
+    if (ACCRETIA_ROLE_ID && role.id === ACCRETIA_ROLE_ID) return true;
+    return String(role.name || '').toLowerCase().includes(ACCRETIA_ROLE_KEYWORD);
 }
 
 function formatUtcTimestamp(ms) {
@@ -67,7 +74,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             });
         }
 
-        const member = interaction.member;
+        const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => interaction.member);
         const selectedRoleIds = interaction.values;
         const me = interaction.guild.members.me ?? await interaction.guild.members.fetchMe().catch(() => null);
 
@@ -94,19 +101,23 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             ? reactionRoleData.roles
             : (typeof reactionRoleData.roles === 'object' ? Object.values(reactionRoleData.roles) : []);
 
-        const accretiaRole = interaction.guild.roles.cache.find(
-            r => availableRoleIds.includes(r.id) && r.name.toLowerCase() === ACCRETIA_ROLE_NAME
-        );
+        const accretiaRole = availableRoleIds
+            .map(id => interaction.guild.roles.cache.get(id))
+            .find(role => isAccretiaRole(role));
 
+        const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
         const memberHasAccretia = accretiaRole ? member.roles.cache.has(accretiaRole.id) : false;
         const isLeavingOrSwitchingAccretia = memberHasAccretia && !selectedRoleIds.includes(accretiaRole.id);
 
         if (isLeavingOrSwitchingAccretia) {
-            const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
-            const lastSwitchAt = Number(await client.db?.get(cooldownKey).catch(() => 0)) || 0;
-            const elapsed = Date.now() - lastSwitchAt;
+            let lastSwitchAt = Number(await client.db?.get(cooldownKey).catch(() => 0)) || 0;
+            if (lastSwitchAt <= 0) {
+                lastSwitchAt = Date.now();
+                await client.db?.set(cooldownKey, lastSwitchAt).catch(() => {});
+            }
 
-            if (lastSwitchAt > 0 && elapsed < ROLE_SWITCH_COOLDOWN_MS) {
+            const elapsed = Date.now() - lastSwitchAt;
+            if (elapsed < ROLE_SWITCH_COOLDOWN_MS) {
                 const unlockAtMs = lastSwitchAt + ROLE_SWITCH_COOLDOWN_MS;
                 const targetRoleNames = selectedRoleIds
                     .map(id => interaction.guild.roles.cache.get(id)?.name)
@@ -123,6 +134,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         const addedRoles = [];
         const removedRoles = [];
         const skippedRoles = [];
+        let accretiaAssignedNow = false;
 
         for (const roleId of selectedRoleIds) {
             if (!availableRoleIds.includes(roleId)) continue;
@@ -153,10 +165,15 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                 try {
                     await member.roles.add(role);
                     addedRoles.push(role.name);
+                    if (isAccretiaRole(role)) {
+                        accretiaAssignedNow = true;
+                    }
                 } catch (roleError) {
                     logger.error(`Failed to add role ${role.name} to ${member.user.tag}:`, roleError);
                     skippedRoles.push(role.name);
                 }
+            } else if (isAccretiaRole(role)) {
+                accretiaAssignedNow = true;
             }
         }
 
@@ -176,8 +193,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             }
         }
 
-        if (addedRoles.length > 0 || removedRoles.length > 0) {
-            const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
+        if (accretiaAssignedNow) {
             await client.db?.set(cooldownKey, Date.now()).catch(() => {});
         }
 
