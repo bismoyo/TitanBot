@@ -251,10 +251,20 @@ function buildSelectMenu(guildId) {
                 .setValue('panel_message')
                 .setEmoji('📝'),
             new StringSelectMenuOptionBuilder()
-                .setLabel('Edit Button Labels')
-                .setDescription('Change the labels on the 3 ticket buttons (Donation, Bug, Cheat)')
-                .setValue('button_label')
-                .setEmoji('🏷️'),
+                .setLabel('Edit Button 1 (Donation)')
+                .setDescription('Change the label of the Donation button')
+                .setValue('button_donation')
+                .setEmoji('💎'),
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Edit Button 2 (Bug)')
+                .setDescription('Change the label of the Bug button')
+                .setValue('button_bug')
+                .setEmoji('🐛'),
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Edit Button 3 (Cheat)')
+                .setDescription('Change the label of the Cheat button')
+                .setValue('button_cheat')
+                .setEmoji('🚨'),
             new StringSelectMenuOptionBuilder()
                 .setLabel('Change Open Tickets Category')
                 .setDescription('Category where new tickets are created')
@@ -359,8 +369,14 @@ export default {
                         case 'panel_message':
                             await handlePanelMessage(selectInteraction, interaction, guildConfig, guildId, client);
                             break;
-                        case 'button_label':
-                            await handleButtonLabel(selectInteraction, interaction, guildConfig, guildId, client);
+                        case 'button_donation':
+                            await handleSingleButtonLabel(selectInteraction, interaction, guildConfig, guildId, client, 'donation');
+                            break;
+                        case 'button_bug':
+                            await handleSingleButtonLabel(selectInteraction, interaction, guildConfig, guildId, client, 'bug');
+                            break;
+                        case 'button_cheat':
+                            await handleSingleButtonLabel(selectInteraction, interaction, guildConfig, guildId, client, 'cheat');
                             break;
                         case 'staff_role':
                             await handleStaffRole(selectInteraction, interaction, guildConfig, guildId, client);
@@ -462,47 +478,69 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
     await refreshDashboard(rootInteraction, guildConfig, guildId, client);
 }
 
-async function handleButtonLabel(selectInteraction, rootInteraction, guildConfig, guildId, client) {
+async function handleSingleButtonLabel(selectInteraction, rootInteraction, guildConfig, guildId, client, type) {
+    const buttonMeta = {
+        donation: { key: 'ticketButtonDonationLabel', defaultLabel: 'Donation', title: '💎 Edit Donation Button' },
+        bug: { key: 'ticketButtonBugLabel', defaultLabel: 'Bug', title: '🐛 Edit Bug Button' },
+        cheat: { key: 'ticketButtonCheatLabel', defaultLabel: 'Cheat', title: '🚨 Edit Cheat Button' },
+    };
+
+    const meta = buttonMeta[type];
+    if (!meta) return;
+
+    const modalId = `ticket_cfg_btn_${type}`;
+    const currentVal = guildConfig[meta.key] || meta.defaultLabel;
+
     const modal = new ModalBuilder()
-        .setCustomId('ticket_cfg_btn_label')
-        .setTitle('🏷️ Edit 3 Ticket Button Labels')
+        .setCustomId(modalId)
+        .setTitle(meta.title)
         .addComponents(
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
-                    .setCustomId('btn_donation_input')
-                    .setLabel('Button 1 — Donation (max 80 chars)')
+                    .setCustomId('btn_label_input')
+                    .setLabel(`Button Label (max 80 characters)`)
                     .setStyle(TextInputStyle.Short)
-                    .setValue(guildConfig.ticketButtonDonationLabel || 'Donation')
+                    .setValue(currentVal)
                     .setMaxLength(80)
                     .setMinLength(1)
                     .setRequired(true)
-                    .setPlaceholder('Donation'),
-            ),
-            new ActionRowBuilder().addComponents(
-                new TextInputBuilder()
-                    .setCustomId('btn_bug_input')
-                    .setLabel('Button 2 — Bug (max 80 chars)')
-                    .setStyle(TextInputStyle.Short)
-                    .setValue(guildConfig.ticketButtonBugLabel || 'Bug')
-                    .setMaxLength(80)
-                    .setMinLength(1)
-                    .setRequired(true)
-                    .setPlaceholder('Bug'),
-            ),
-            new ActionRowBuilder().addComponents(
-                new TextInputBuilder()
-                    .setCustomId('btn_cheat_input')
-                    .setLabel('Button 3 — Cheat (max 80 chars)')
-                    .setStyle(TextInputStyle.Short)
-                    .setValue(guildConfig.ticketButtonCheatLabel || 'Cheat')
-                    .setMaxLength(80)
-                    .setMinLength(1)
-                    .setRequired(true)
-                    .setPlaceholder('Cheat'),
+                    .setPlaceholder(meta.defaultLabel),
             ),
         );
 
     await selectInteraction.showModal(modal);
+
+    const submitted = await selectInteraction
+        .awaitModalSubmit({
+            filter: i => i.customId === modalId && i.user.id === selectInteraction.user.id,
+            time: 120_000,
+        })
+        .catch(() => null);
+
+    if (!submitted) return;
+
+    const newLabel = submitted.fields.getTextInputValue('btn_label_input').trim();
+    guildConfig[meta.key] = newLabel;
+    await setGuildConfig(client, guildId, guildConfig);
+
+    const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
+
+    await submitted.reply({
+        embeds: [
+            successEmbed(
+                '✅ Button Label Updated',
+                `Label tombol **${meta.defaultLabel}** diubah menjadi \`${newLabel}\`.${
+                    panelUpdated
+                        ? '\nPanel ticket live sudah ikut diperbarui.'
+                        : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
+                }`,
+            ),
+        ],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+}
 
     const submitted = await selectInteraction
         .awaitModalSubmit({
