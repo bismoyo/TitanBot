@@ -1,5 +1,27 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { getColor } from '../../config/bot.js';
-import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, ActionRowBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder, RoleSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ButtonBuilder, ButtonStyle, MessageFlags, ComponentType, EmbedBuilder, LabelBuilder, CheckboxBuilder, TextDisplayBuilder } from 'discord.js';
+import {
+    SlashCommandBuilder,
+    PermissionFlagsBits,
+    ChannelType,
+    ActionRowBuilder,
+    StringSelectMenuBuilder,
+    StringSelectMenuOptionBuilder,
+    RoleSelectMenuBuilder,
+    ModalBuilder,
+    TextInputBuilder,
+    TextInputStyle,
+    ButtonBuilder,
+    ButtonStyle,
+    MessageFlags,
+    ComponentType,
+    EmbedBuilder,
+    LabelBuilder,
+    CheckboxBuilder,
+    TextDisplayBuilder,
+    AttachmentBuilder,
+} from 'discord.js';
 import { createEmbed, successEmbed, infoEmbed, warningEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { createError, TitanBotError, ErrorTypes, replyUserError } from '../../utils/errorHandler.js';
@@ -17,6 +39,8 @@ const DASHBOARD_EPHEMERAL = MessageFlags.Ephemeral;
 const SELECT_OPTION_LABEL_LIMIT = 100;
 const SELECT_OPTION_DESCRIPTION_LIMIT = 100;
 const ASSIGN_ROLE_PANEL_COLOR = '#3498db';
+const BANNER_UPLOAD_DIR = path.resolve(process.cwd(), 'data', 'reaction-role-banners');
+const ALLOWED_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 
 function truncateText(value, maxLength) {
     const text = String(value ?? '');
@@ -46,24 +70,89 @@ function isFooterEnabled(panelData, discordMsg) {
     return Boolean(discordMsg?.embeds?.[0]?.footer?.text);
 }
 
-function applyPanelVisuals(embed, guild, { bannerUrl = undefined, footerEnabled = true } = {}) {
-    if (footerEnabled) {
-        const guildIconUrl = guild?.iconURL({ size: 128, extension: 'png' }) || undefined;
-        embed.setFooter({
-            text: `${guild?.name || 'Server'} • Role Selection`,
-            iconURL: guildIconUrl,
-        });
-    } else {
-        embed.setFooter(null);
+function getSafeBannerFileName(panelData) {
+    const raw = String(panelData?.bannerFile || '').trim();
+    if (!raw) return null;
+    const base = path.basename(raw);
+    const ext = path.extname(base).toLowerCase();
+    if (!ALLOWED_IMAGE_EXTS.has(ext)) return null;
+    return base;
+}
+
+async function saveBannerAttachmentToDisk(guildId, messageId, attachment) {
+    const origName = path.basename(attachment.name || 'banner.png');
+    const rawExt = path.extname(origName).toLowerCase();
+    const ext = ALLOWED_IMAGE_EXTS.has(rawExt) ? rawExt : '.png';
+    const fileName = `rr_${guildId}_${messageId}_${Date.now()}${ext}`;
+
+    await fs.mkdir(BANNER_UPLOAD_DIR, { recursive: true });
+    const fullPath = path.join(BANNER_UPLOAD_DIR, fileName);
+
+    const response = await fetch(attachment.url);
+    if (!response.ok) {
+        throw new Error(`Failed to download uploaded banner: HTTP ${response.status}`);
+    }
+    const arrayBuffer = await response.arrayBuffer();
+    await fs.writeFile(fullPath, Buffer.from(arrayBuffer));
+
+    return fileName;
+}
+
+async function deleteBannerFileIfExists(fileName) {
+    const safeName = getSafeBannerFileName({ bannerFile: fileName });
+    if (!safeName) return;
+    await fs.unlink(path.join(BANNER_UPLOAD_DIR, safeName)).catch(() => {});
+}
+
+async function buildBannerFilesAndTarget(panelData, fallbackImageUrl = '') {
+    const safeFileName = getSafeBannerFileName(panelData);
+    if (safeFileName) {
+        const filePath = path.join(BANNER_UPLOAD_DIR, safeFileName);
+        try {
+            const buffer = await fs.readFile(filePath);
+            return {
+                files: [new AttachmentBuilder(buffer, { name: safeFileName })],
+                imageTarget: `attachment://${safeFileName}`,
+            };
+        } catch {
+            // File missing on disk; fall back to URL if available
+        }
     }
 
-    if (bannerUrl !== undefined) {
-        const trimmed = String(bannerUrl || '').trim();
-        if (isValidHttpUrl(trimmed)) {
-            embed.setImage(trimmed);
-        } else if (!trimmed) {
-            embed.setImage(null);
-        }
+    const urlCandidate = panelData?.bannerUrl !== undefined
+        ? String(panelData.bannerUrl || '').trim()
+        : String(fallbackImageUrl || '').trim();
+
+    if (isValidHttpUrl(urlCandidate)) {
+        return {
+            files: [],
+            imageTarget: urlCandidate,
+        };
+    }
+
+    return {
+        files: [],
+        imageTarget: null,
+    };
+}
+
+function applyPanelVisuals(embed, guild, { imageTarget = undefined, footerEnabled = true } = {}) {
+    if (footerEnabled) {
+        const guildIconUrl = guild?.iconURL({ size: 128, extension: 'png' }) || undefined;
+        embed
+            .setFooter({
+                text: guild?.name || 'Server',
+                iconURL: guildIconUrl,
+            })
+            .setTimestamp();
+    } else {
+        embed
+            .setFooter(null)
+            .setTimestamp(null);
+    }
+
+    if (imageTarget !== undefined) {
+        embed.setImage(imageTarget || null);
     }
 
     return embed;
@@ -330,7 +419,7 @@ async function handleSetup(interaction) {
             .setDescription(buildRolePanelDescription(description, roles))
             .setColor(ASSIGN_ROLE_PANEL_COLOR),
         interaction.guild,
-        { bannerUrl: null, footerEnabled: true },
+        { imageTarget: null, footerEnabled: true },
     );
 
     const message = await channel.send({
@@ -351,6 +440,7 @@ async function handleSetup(interaction) {
         if (savedPanel && typeof savedPanel === 'object') {
             savedPanel.footerEnabled = true;
             savedPanel.bannerUrl = '';
+            savedPanel.bannerFile = '';
             await persistPanelData(interaction.client, interaction.guildId, savedPanel);
         }
     } catch (saveError) {
@@ -434,9 +524,10 @@ async function rebuildLivePanelMessage(guild, panelData) {
 
         const currentEmbed = msg.embeds[0];
         const rawDesc = (currentEmbed.description || '').split('\n\n**Available Roles**')[0] || '';
-        const effectiveBanner = panelData.bannerUrl !== undefined
-            ? panelData.bannerUrl
-            : (currentEmbed.image?.url || '');
+        const { files, imageTarget } = await buildBannerFilesAndTarget(
+            panelData,
+            currentEmbed.image?.url || '',
+        );
         const effectiveFooter = isFooterEnabled(panelData, msg);
 
         const updatedEmbed = applyPanelVisuals(
@@ -444,7 +535,7 @@ async function rebuildLivePanelMessage(guild, panelData) {
                 .setDescription(buildRolePanelDescription(rawDesc, roleObjects))
                 .setColor(ASSIGN_ROLE_PANEL_COLOR),
             guild,
-            { bannerUrl: effectiveBanner, footerEnabled: effectiveFooter },
+            { imageTarget, footerEnabled: effectiveFooter },
         );
 
         const selectRow = new ActionRowBuilder().addComponents(
@@ -462,7 +553,11 @@ async function rebuildLivePanelMessage(guild, panelData) {
                 ),
         );
 
-        await msg.edit({ embeds: [updatedEmbed], components: [selectRow] });
+        await msg.edit({
+            embeds: [updatedEmbed],
+            components: [selectRow],
+            files,
+        });
     } catch (error) {
         logger.warn('Could not rebuild live reaction role panel:', error.message);
     }
@@ -489,9 +584,13 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
             ? panelData.roles.map(id => `<@&${id}>`).join(',')
             : '`None`';
     const footerActive = isFooterEnabled(panelData, discordMsg);
+    const uploadedFile = getSafeBannerFileName(panelData);
     const activeBannerUrl = panelData.bannerUrl !== undefined
         ? panelData.bannerUrl
         : (discordMsg?.embeds?.[0]?.image?.url || '');
+    const bannerSummary = uploadedFile
+        ? `\`File: ${uploadedFile}\``
+        : (activeBannerUrl ? '`URL Configured`' : '`None`');
 
     const embed = new EmbedBuilder()
         .setTitle('Reaction Roles Dashboard')
@@ -503,8 +602,8 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
             { name: 'Panel Status', value: formatPanelStatusField(panelStatus), inline: false },
             { name: 'Channel', value: channel ? `<#${channel.id}>` : '`Not found`', inline: true },
             { name: 'Roles', value: `\`${panelData.roles.length} / 25\``, inline: true },
-            { name: 'Footer', value: footerActive ? '`Enabled`' : '`Disabled`', inline: true },
-            { name: 'Banner', value: activeBannerUrl ? `\`Configured\`` : '`None`', inline: true },
+            { name: 'Footer + Timestamp', value: footerActive ? '`Enabled`' : '`Disabled`', inline: true },
+            { name: 'Banner', value: bannerSummary, inline: true },
             { name: '\u200B', value: '\u200B', inline: true },
             { name: '\u200B', value: '\u200B', inline: true },
             { name: 'Role List', value: roleList, inline: false },
@@ -519,8 +618,13 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
             .setStyle(ButtonStyle.Primary)
             .setEmoji('📌'),
         new ButtonBuilder()
+            .setCustomId(`rr_upload_banner_${guildId}`)
+            .setLabel('Upload Banner')
+            .setStyle(ButtonStyle.Primary)
+            .setEmoji('🖼️'),
+        new ButtonBuilder()
             .setCustomId(`rr_edit_text_${guildId}`)
-            .setLabel('Edit Panel & Banner')
+            .setLabel('Edit Text / URL')
             .setStyle(ButtonStyle.Primary)
             .setEmoji('✏️'),
         new ButtonBuilder()
@@ -598,9 +702,10 @@ async function repostReactionRolePanel(guild, panelData, client, guildId, fallba
     const title = fallbackEmbed?.title || 'Reaction Roles';
     const rawDesc = (fallbackEmbed?.description || 'Select your roles using the menu below.')
         .split('\n\n**Available Roles**')[0];
-    const bannerUrl = panelData.bannerUrl !== undefined
-        ? panelData.bannerUrl
-        : (fallbackEmbed?.image?.url || '');
+    const { files, imageTarget } = await buildBannerFilesAndTarget(
+        panelData,
+        fallbackEmbed?.image?.url || '',
+    );
     const footerEnabled = isFooterEnabled(panelData, existingMsg);
 
     const panelEmbed = applyPanelVisuals(
@@ -609,7 +714,7 @@ async function repostReactionRolePanel(guild, panelData, client, guildId, fallba
             .setDescription(buildRolePanelDescription(rawDesc, roleObjects))
             .setColor(ASSIGN_ROLE_PANEL_COLOR),
         guild,
-        { bannerUrl, footerEnabled },
+        { imageTarget, footerEnabled },
     );
 
     const row = new ActionRowBuilder().addComponents(
@@ -627,9 +732,136 @@ async function repostReactionRolePanel(guild, panelData, client, guildId, fallba
             ),
     );
 
-    const sent = await channel.send({ embeds: [panelEmbed], components: [row] });
+    const sent = await channel.send({ embeds: [panelEmbed], components: [row], files });
     await migrateReactionRoleMessageId(client, guildId, panelData, sent.id);
     return sent;
+}
+
+async function handleUploadBanner(buttonInteraction, rootInteraction, panelData, guildId, guild, client) {
+    await buttonInteraction.deferUpdate();
+
+    const targetChannel = rootInteraction.channel;
+    if (!targetChannel || !targetChannel.createMessageCollector) {
+        await replyUserError(buttonInteraction, {
+            type: ErrorTypes.UNKNOWN,
+            message: 'Unable to listen for uploaded banner files in this channel.',
+        });
+        return;
+    }
+
+    await buttonInteraction.followUp({
+        embeds: [
+            new EmbedBuilder()
+                .setTitle('Upload Banner (Drag & Drop)')
+                .setDescription(
+                    'Kirim / **drag & drop** file gambar banner (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) ke channel ini dalam waktu **60 detik**.\n\nKetik `clear` untuk menghapus banner.',
+                )
+                .setColor(ASSIGN_ROLE_PANEL_COLOR),
+        ],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    const msgCollector = targetChannel.createMessageCollector({
+        filter: m => m.author.id === buttonInteraction.user.id,
+        time: 60_000,
+        max: 1,
+    });
+
+    msgCollector.on('collect', async uploadedMsg => {
+        const contentLower = (uploadedMsg.content || '').trim().toLowerCase();
+        const attachment = uploadedMsg.attachments?.find(att => {
+            const ext = path.extname(att.name || '').toLowerCase();
+            return (att.contentType && att.contentType.startsWith('image/')) || ALLOWED_IMAGE_EXTS.has(ext);
+        });
+
+        await uploadedMsg.delete().catch(() => {});
+
+        const channel = guild.channels.cache.get(panelData.channelId);
+        const discordMsg = channel
+            ? await channel.messages.fetch(panelData.messageId).catch(() => null)
+            : null;
+
+        if (contentLower === 'clear') {
+            await deleteBannerFileIfExists(panelData.bannerFile);
+            panelData.bannerFile = '';
+            panelData.bannerUrl = '';
+            await persistPanelData(client, guildId, panelData);
+
+            if (discordMsg?.embeds?.[0]) {
+                const updatedEmbed = applyPanelVisuals(
+                    EmbedBuilder.from(discordMsg.embeds[0]),
+                    guild,
+                    { imageTarget: null, footerEnabled: isFooterEnabled(panelData, discordMsg) },
+                );
+                await discordMsg.edit({ embeds: [updatedEmbed], files: [] }).catch(() => {});
+            }
+
+            await buttonInteraction.followUp({
+                embeds: [successEmbed('Banner Removed', 'Banner panel telah dihapus.')],
+                flags: MessageFlags.Ephemeral,
+            });
+
+            const refreshedMsg = channel
+                ? await channel.messages.fetch(panelData.messageId).catch(() => null)
+                : null;
+            await showPanelDashboard(rootInteraction, panelData, refreshedMsg, guildId, guild, client);
+            return;
+        }
+
+        if (!attachment) {
+            await replyUserError(buttonInteraction, {
+                type: ErrorTypes.VALIDATION,
+                message: 'Tidak ada file gambar valid yang terdeteksi. Drag & drop file gambar (.png, .jpg, .webp, .gif) atau ketik `clear`.',
+            });
+            return;
+        }
+
+        try {
+            const oldFile = panelData.bannerFile;
+            const savedFileName = await saveBannerAttachmentToDisk(guildId, panelData.messageId, attachment);
+            panelData.bannerFile = savedFileName;
+            panelData.bannerUrl = '';
+            await persistPanelData(client, guildId, panelData);
+            if (oldFile && oldFile !== savedFileName) {
+                await deleteBannerFileIfExists(oldFile);
+            }
+
+            if (discordMsg?.embeds?.[0]) {
+                const { files, imageTarget } = await buildBannerFilesAndTarget(panelData);
+                const updatedEmbed = applyPanelVisuals(
+                    EmbedBuilder.from(discordMsg.embeds[0]),
+                    guild,
+                    { imageTarget, footerEnabled: isFooterEnabled(panelData, discordMsg) },
+                );
+                await discordMsg.edit({ embeds: [updatedEmbed], files }).catch(() => {});
+            }
+
+            await buttonInteraction.followUp({
+                embeds: [successEmbed('Banner Uploaded', `Banner **${attachment.name}** berhasil dipasang ke panel.`)],
+                flags: MessageFlags.Ephemeral,
+            });
+
+            const refreshedMsg = channel
+                ? await channel.messages.fetch(panelData.messageId).catch(() => null)
+                : null;
+            await showPanelDashboard(rootInteraction, panelData, refreshedMsg, guildId, guild, client);
+        } catch (err) {
+            logger.error('Failed to process uploaded banner:', err);
+            await replyUserError(buttonInteraction, {
+                type: ErrorTypes.UNKNOWN,
+                message: 'Gagal memproses file banner yang diunggah.',
+            });
+        }
+    });
+
+    msgCollector.on('end', (collected, reason) => {
+        if (reason === 'time' && collected.size === 0) {
+            replyUserError(buttonInteraction, {
+                type: ErrorTypes.RATE_LIMIT,
+                message: 'Waktu upload banner habis (60 detik). Tidak ada perubahan.',
+            }).catch(() => {});
+        }
+    });
 }
 
 async function handleToggleFooter(buttonInteraction, rootInteraction, panelData, guildId, guild, client) {
@@ -647,22 +879,23 @@ async function handleToggleFooter(buttonInteraction, rootInteraction, panelData,
 
     if (discordMsg?.embeds?.[0]) {
         const currentEmbed = discordMsg.embeds[0];
-        const currentBanner = panelData.bannerUrl !== undefined
-            ? panelData.bannerUrl
-            : (currentEmbed.image?.url || '');
+        const { files, imageTarget } = await buildBannerFilesAndTarget(
+            panelData,
+            currentEmbed.image?.url || '',
+        );
         const updatedEmbed = applyPanelVisuals(
             EmbedBuilder.from(currentEmbed),
             guild,
-            { bannerUrl: currentBanner, footerEnabled: nextFooter },
+            { imageTarget, footerEnabled: nextFooter },
         );
-        await discordMsg.edit({ embeds: [updatedEmbed] }).catch(() => {});
+        await discordMsg.edit({ embeds: [updatedEmbed], files }).catch(() => {});
     }
 
     await buttonInteraction.followUp({
         embeds: [
             successEmbed(
                 'Footer Updated',
-                nextFooter ? 'Panel footer has been **enabled**.' : 'Panel footer has been **disabled**.',
+                nextFooter ? 'Panel footer & timestamp telah **diaktifkan**.' : 'Panel footer & timestamp telah **dinonaktifkan**.',
             ),
         ],
         flags: MessageFlags.Ephemeral,
@@ -720,6 +953,7 @@ async function handleDashboard(interaction, selectedPanelId) {
         selectMenuId: `rr_opts_${guildId}`,
         buttonMatcher: (customId) =>
             customId === `rr_edit_text_${guildId}` ||
+            customId === `rr_upload_banner_${guildId}` ||
             customId === `rr_toggle_footer_${guildId}` ||
             customId === `rr_delete_${guildId}` ||
             customId === `rr_repost_${guildId}`,
@@ -760,6 +994,11 @@ async function handleDashboard(interaction, selectedPanelId) {
                 return;
             }
 
+            if (btnInteraction.customId === `rr_upload_banner_${guildId}`) {
+                await handleUploadBanner(btnInteraction, interaction, panelData, guildId, guild, client);
+                return;
+            }
+
             if (btnInteraction.customId === `rr_toggle_footer_${guildId}`) {
                 await handleToggleFooter(btnInteraction, interaction, panelData, guildId, guild, client);
                 return;
@@ -791,7 +1030,7 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
 
     const modal = new ModalBuilder()
         .setCustomId('rr_edit_text')
-        .setTitle('Edit Panel & Banner')
+        .setTitle('Edit Panel & Banner URL')
         .addComponents(
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
@@ -816,7 +1055,7 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
                     .setCustomId('panel_banner_url')
-                    .setLabel('Banner Image URL (kosongkan untuk hapus)')
+                    .setLabel('Banner Image URL (opsional)')
                     .setStyle(TextInputStyle.Short)
                     .setValue(rawCurrentBanner)
                     .setMaxLength(500)
@@ -856,13 +1095,23 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
         return;
     }
 
-    panelData.bannerUrl = newBannerInput;
+    if (newBannerInput) {
+        await deleteBannerFileIfExists(panelData.bannerFile);
+        panelData.bannerFile = '';
+        panelData.bannerUrl = newBannerInput;
+    } else if (panelData.bannerUrl) {
+        panelData.bannerUrl = '';
+    }
     await persistPanelData(client, guildId, panelData);
 
     if (discordMsg) {
         const roleObjects = panelData.roles
             .map(id => guild.roles.cache.get(id))
             .filter(Boolean);
+        const { files, imageTarget } = await buildBannerFilesAndTarget(
+            panelData,
+            newBannerInput || (!panelData.bannerFile ? (discordMsg.embeds[0]?.image?.url || '') : ''),
+        );
         const updatedEmbed = applyPanelVisuals(
             EmbedBuilder.from(discordMsg.embeds[0])
                 .setTitle(newTitle)
@@ -873,14 +1122,14 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
                 )
                 .setColor(ASSIGN_ROLE_PANEL_COLOR),
             guild,
-            { bannerUrl: newBannerInput, footerEnabled: isFooterEnabled(panelData, discordMsg) },
+            { imageTarget, footerEnabled: isFooterEnabled(panelData, discordMsg) },
         );
 
-        await discordMsg.edit({ embeds: [updatedEmbed] }).catch(() => {});
+        await discordMsg.edit({ embeds: [updatedEmbed], files }).catch(() => {});
     }
 
     await submitted.reply({
-        embeds: [successEmbed('Panel Updated', 'The title, description, and banner have been updated.')],
+        embeds: [successEmbed('Panel Updated', 'The title, description, and banner setting have been updated.')],
         flags: MessageFlags.Ephemeral,
     });
 
@@ -1049,6 +1298,7 @@ async function handleRemoveRole(selectInteraction, rootInteraction, panelData, p
         panelData.roles = panelData.roles.filter(id => id !== roleId);
 
         if (panelData.roles.length === 0) {
+            await deleteBannerFileIfExists(panelData.bannerFile);
             const channel = guild.channels.cache.get(panelData.channelId);
             if (channel) {
                 const msg = await channel.messages.fetch(panelData.messageId).catch(() => null);
@@ -1176,6 +1426,7 @@ async function handleDeletePanel(btnInteraction, rootInteraction, panelData, pan
 
     await submitted.deferUpdate();
 
+    await deleteBannerFileIfExists(panelData.bannerFile);
     if (discordMsg) {
         await discordMsg.delete().catch(() => {});
     }
