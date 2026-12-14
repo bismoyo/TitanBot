@@ -168,6 +168,16 @@ async function repostTicketPanel(client, guild, guildConfig, guildId) {
         );
     }
 
+    if (isValidHttpUrl(guildConfig.ticketPanelBannerUrl)) {
+        await channel.send({
+            embeds: [
+                new EmbedBuilder()
+                    .setColor(guildConfig.ticketPanelColor || getColor('info'))
+                    .setImage(guildConfig.ticketPanelBannerUrl),
+            ],
+        });
+    }
+
     const sentPanel = await channel.send(buildTicketPanelPayload(guildConfig, guild, client));
 
     await persistPanelMessageId(client, guildId, guildConfig, sentPanel.id);
