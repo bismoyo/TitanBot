@@ -101,22 +101,31 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             .map(id => interaction.guild.roles.cache.get(id))
             .filter(role => role && member.roles.cache.has(role.id));
 
-        const isLeavingOrSwitchingRole = heldPanelRoles.some(
-            role => !selectedRoleIds.includes(role.id)
-        );
-
         const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
+        let existingLastSwitchAt = Number(await client.db?.get(cooldownKey).catch(() => 0)) || 0;
 
-        if (isLeavingOrSwitchingRole) {
-            let lastSwitchAt = Number(await client.db?.get(cooldownKey).catch(() => 0)) || 0;
-            if (lastSwitchAt <= 0) {
-                lastSwitchAt = Date.now();
-                await client.db?.set(cooldownKey, lastSwitchAt).catch(() => {});
+        // Jika cooldown sebelumnya sudah lewat 24 jam, bersihkan nilai lama agar mulai fresh saat memilih role baru
+        if (existingLastSwitchAt > 0 && (Date.now() - existingLastSwitchAt) >= ROLE_SWITCH_COOLDOWN_MS) {
+            existingLastSwitchAt = 0;
+        }
+
+        const isTryingToChangeRole =
+            heldPanelRoles.length > 0 &&
+            (
+                selectedRoleIds.length !== heldPanelRoles.length ||
+                heldPanelRoles.some(role => !selectedRoleIds.includes(role.id)) ||
+                selectedRoleIds.some(id => availableRoleIds.includes(id) && !member.roles.cache.has(id))
+            );
+
+        if (isTryingToChangeRole) {
+            if (existingLastSwitchAt <= 0) {
+                existingLastSwitchAt = Date.now();
+                await client.db?.set(cooldownKey, existingLastSwitchAt).catch(() => {});
             }
 
-            const elapsed = Date.now() - lastSwitchAt;
+            const elapsed = Date.now() - existingLastSwitchAt;
             if (elapsed < ROLE_SWITCH_COOLDOWN_MS) {
-                const unlockAtMs = lastSwitchAt + ROLE_SWITCH_COOLDOWN_MS;
+                const unlockAtMs = existingLastSwitchAt + ROLE_SWITCH_COOLDOWN_MS;
                 const currentRoleNames = heldPanelRoles.map(r => r.name);
                 const targetRoleNames = selectedRoleIds
                     .map(id => interaction.guild.roles.cache.get(id)?.name)
@@ -188,7 +197,8 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             }
         }
 
-        if (newRoleAssigned) {
+        // Hanya catat timestamp pertama kali saat belum ada cooldown aktif
+        if (newRoleAssigned && existingLastSwitchAt <= 0) {
             await client.db?.set(cooldownKey, Date.now()).catch(() => {});
         }
 
