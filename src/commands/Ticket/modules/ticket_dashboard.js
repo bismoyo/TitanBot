@@ -98,18 +98,29 @@ async function persistPanelMessageId(client, guildId, guildConfig, messageId) {
 }
 
 export function buildTicketPanelPayload(config, guild = null, client = null) {
-    const description =
-        config.ticketPanelMessage ||
-        'Here you can contact our staff team by clicking one of the buttons below. This will open a private ticket channel where you can explain your issue — please provide as much detail as possible so we can assist you efficiently.';
+    const serverName = guild?.name || 'Ticket System';
+    const defaultDescription = [
+        `**❯ ${serverName.toUpperCase()}**`,
+        '',
+        '✓ **Need something?**',
+        'Open a ticket and let us help you!',
+        '',
+        '🕒 **Working Hours:**',
+        '24/7 Support & Assistance',
+        '',
+        '*Click one of the buttons below to create a ticket. Our team will assist you shortly!*',
+    ].join('\n');
+
+    const description = config.ticketPanelMessage || defaultDescription;
 
     const footerText = guild
-        ? `${guild.name} • Ticket System`
-        : 'Ticket System';
+        ? `${guild.name} • Click a button below to get started`
+        : 'Click a button below to get started';
     const footerIconUrl = getServerFooterIconUrl(guild, client);
 
     const embed = new EmbedBuilder()
         .setColor(config.ticketPanelColor || getColor('info'))
-        .setTitle('🎫 Ticket System')
+        .setTitle('TICKET SYSTEM')
         .setDescription(description)
         .setFooter({
             text: footerText,
@@ -117,12 +128,14 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
         })
         .setTimestamp();
 
-    return {
-        embeds: [embed],
-    };
-}
+    if (footerIconUrl) {
+        embed.setThumbnail(footerIconUrl);
+    }
 
-function buildTicketPanelButtonsPayload(config) {
+    if (isValidHttpUrl(config.ticketPanelBannerUrl)) {
+        embed.setImage(config.ticketPanelBannerUrl);
+    }
+
     const categoryRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId('create_ticket:type:donation')
@@ -155,6 +168,7 @@ function buildTicketPanelButtonsPayload(config) {
     }
 
     return {
+        embeds: [embed],
         components: rows,
     };
 }
@@ -169,19 +183,7 @@ async function repostTicketPanel(client, guild, guildConfig, guildId) {
         );
     }
 
-    if (isValidHttpUrl(guildConfig.ticketPanelBannerUrl)) {
-        await channel.send({
-            embeds: [
-                new EmbedBuilder()
-                    .setColor(guildConfig.ticketPanelColor || getColor('info'))
-                    .setImage(guildConfig.ticketPanelBannerUrl),
-            ],
-        });
-    }
-
-    await channel.send(buildTicketPanelPayload(guildConfig, guild, client));
-
-    const sentPanel = await channel.send(buildTicketPanelButtonsPayload(guildConfig));
+    const sentPanel = await channel.send(buildTicketPanelPayload(guildConfig, guild, client));
 
     await persistPanelMessageId(client, guildId, guildConfig, sentPanel.id);
     return sentPanel;
@@ -349,12 +351,7 @@ async function updateLivePanel(client, guild, config, guildId) {
         }
         if (!panelStatus.exists || !panelStatus.message) return false;
 
-        const hasButtons = messageHasButtonCustomId(panelStatus.message, 'create_ticket');
-        await panelStatus.message.edit(
-            hasButtons
-                ? buildTicketPanelButtonsPayload(config)
-                : buildTicketPanelPayload(config, guild, client),
-        );
+        await panelStatus.message.edit(buildTicketPanelPayload(config, guild, client));
         return true;
     } catch (error) {
         logger.warn('Failed to update live ticket panel:', error.message);
