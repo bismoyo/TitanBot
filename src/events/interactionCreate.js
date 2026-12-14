@@ -15,6 +15,7 @@ import { createInteractionTraceContext, runWithTraceContext } from '../utils/log
 import { validateChatInputPayloadOrThrow } from '../utils/commandInputValidation.js';
 import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abuseProtection.js';
 import { isCommandEnabled } from '../services/commandAccessService.js';
+import { checkCommandChannelRestriction } from '../services/commandRestrictionService.js';
 import { resolveSlashAccessKey } from '../utils/messageAdapter.js';
 import { isCollectorManagedComponent } from '../utils/collectorComponents.js';
 import { ResponseCoordinator } from '../utils/responseCoordinator.js';
@@ -149,6 +150,23 @@ export default {
                   'This command has been disabled for this server.',
                   withTraceContext({ commandName: accessKey, guildId: interaction.guild.id }, interactionTraceContext)
                 );
+              }
+
+              const channelCheck = await checkCommandChannelRestriction(
+                client,
+                interaction.guild,
+                interaction.member,
+                interaction.commandName,
+                interaction.channelId,
+              );
+
+              if (!channelCheck.allowed) {
+                const allowedMentions = channelCheck.allowedChannelIds.map((id) => `<#${id}>`).join(', ');
+                await interaction.reply({
+                  content: `❌ Command \`/${interaction.commandName}\` tidak bisa dipakai di channel ini. Silakan gunakan di: ${allowedMentions}`,
+                  flags: MessageFlags.Ephemeral,
+                });
+                return;
               }
             }
 
