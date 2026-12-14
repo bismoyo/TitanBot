@@ -21,9 +21,16 @@ const PERM_OPTIONS = [
   { key: 'ManageWebhooks', label: 'Manage Webhooks', flag: PermissionsBitField.Flags.ManageWebhooks },
   { key: 'CreateInstantInvite', label: 'Create Invite', flag: PermissionsBitField.Flags.CreateInstantInvite },
   { key: 'SendMessages', label: 'Send Messages', flag: PermissionsBitField.Flags.SendMessages },
+  { key: 'SendMessagesInThreads', label: 'Send Messages in Threads', flag: PermissionsBitField.Flags.SendMessagesInThreads },
+  { key: 'CreatePublicThreads', label: 'Create Public Threads', flag: PermissionsBitField.Flags.CreatePublicThreads },
+  { key: 'CreatePrivateThreads', label: 'Create Private Threads', flag: PermissionsBitField.Flags.CreatePrivateThreads },
+  { key: 'ManageThreads', label: 'Manage Threads', flag: PermissionsBitField.Flags.ManageThreads },
+  { key: 'ManageMessages', label: 'Manage Messages', flag: PermissionsBitField.Flags.ManageMessages },
   { key: 'AttachFiles', label: 'Attach Files', flag: PermissionsBitField.Flags.AttachFiles },
   { key: 'EmbedLinks', label: 'Embed Links', flag: PermissionsBitField.Flags.EmbedLinks },
   { key: 'ReadMessageHistory', label: 'Read Message History', flag: PermissionsBitField.Flags.ReadMessageHistory },
+  { key: 'AddReactions', label: 'Add Reactions', flag: PermissionsBitField.Flags.AddReactions },
+  { key: 'UseApplicationCommands', label: 'Use Application Commands', flag: PermissionsBitField.Flags.UseApplicationCommands },
   { key: 'MentionEveryone', label: 'Mention @everyone, @here, All Roles', flag: PermissionsBitField.Flags.MentionEveryone },
 ];
 
@@ -65,31 +72,34 @@ function buildEmbed(guild, state) {
     ? state.roleIds.map((id) => `<@&${id}>`).join(', ')
     : '`Belum ada role dipilih (bisa pilih banyak role sekaligus)`';
 
+  const supportsOverwrites = Boolean(targetChannel?.permissionOverwrites?.edit);
   const currentStatesText = targetChannel && state.roleIds.length
-    ? state.roleIds
-        .map((roleId) => {
-          const perPermSummary = selectedPerms
-            .map((perm) => {
-              const cur = getOverwriteState(targetChannel, roleId, perm.flag);
-              const badge = cur === 'allow' ? '✅ Allow' : cur === 'deny' ? '❌ Deny' : '➖ Neutral';
-              return `${perm.label}: **${badge}**`;
-            })
-            .join(' | ');
-          return `• <@&${roleId}> → ${perPermSummary}`;
-        })
-        .join('\n')
-    : '`Pilih channel dan role untuk melihat status permission saat ini.`';
+    ? supportsOverwrites
+      ? state.roleIds
+          .map((roleId) => {
+            const perPermSummary = selectedPerms
+              .map((perm) => {
+                const cur = getOverwriteState(targetChannel, roleId, perm.flag);
+                const badge = cur === 'allow' ? '✅ Allow' : cur === 'deny' ? '❌ Deny' : '➖ Neutral';
+                return `${perm.label}: **${badge}**`;
+              })
+              .join(' | ');
+            return `• <@&${roleId}> → ${perPermSummary}`;
+          })
+          .join('\n')
+      : '`Thread tidak memiliki permission overwrite sendiri; izin thread mengikuti parent channel atau ManageThreads.`'
+    : '`Pilih channel/thread dan role untuk melihat status permission saat ini.`';
 
   return new EmbedBuilder()
-    .setTitle('🛡️ Channel Permission Bulk Dashboard')
+    .setTitle('🛡️ Channel & Thread Permission Bulk Dashboard')
     .setDescription(
       `Atur **satu atau beberapa permission sekaligus** untuk **satu atau beberapa role sekaligus** di **${guild.name}**.\n` +
-      `Mendukung status **Allow (✓)**, **Neutral (/)** , dan **Deny (✗)** persis seperti menu Channel Permissions Discord.`,
+      `Mendukung status **Allow (✓)**, **Neutral (/)** , dan **Deny (✗)** untuk channel & thread.`,
     )
     .setColor(getColor('info'))
     .addFields(
       {
-        name: '1. Target Channel',
+        name: '1. Target Channel / Thread',
         value: targetChannel ? `<#${targetChannel.id}>` : '`Belum dipilih`',
         inline: true,
       },
@@ -114,7 +124,7 @@ function buildEmbed(guild, state) {
         inline: false,
       },
     )
-    .setFooter({ text: `${guild.name} • Bulk Channel Permissions` })
+    .setFooter({ text: `${guild.name} • Bulk Channel & Thread Permissions` })
     .setTimestamp();
 }
 
@@ -127,8 +137,15 @@ function buildRows(guildId, state) {
     new ActionRowBuilder().addComponents(
       new ChannelSelectMenuBuilder()
         .setCustomId(`cperm_chan_${guildId}`)
-        .setPlaceholder('1. Pilih channel target...')
-        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum)
+        .setPlaceholder('1. Pilih channel atau thread target...')
+        .addChannelTypes(
+          ChannelType.GuildText,
+          ChannelType.GuildAnnouncement,
+          ChannelType.GuildForum,
+          ChannelType.PublicThread,
+          ChannelType.PrivateThread,
+          ChannelType.AnnouncementThread,
+        )
         .setMinValues(1)
         .setMaxValues(1),
     ),
@@ -179,7 +196,7 @@ function buildRows(guildId, state) {
 export default {
   data: new SlashCommandBuilder()
     .setName('channelperms')
-    .setDescription('Atur banyak permission & banyak role channel sekaligus (Allow / Neutral / Deny)'),
+    .setDescription('Atur banyak permission & role untuk channel dan thread sekaligus (Allow / Neutral / Deny)'),
   category: 'Core',
 
   async execute(interaction) {
@@ -198,7 +215,7 @@ export default {
     const state = {
       channelId: interaction.channelId || null,
       roleIds: [],
-      permKeys: ['ManageChannels'],
+      permKeys: ['SendMessagesInThreads', 'CreatePublicThreads'],
       mode: 'deny',
     };
 
@@ -273,10 +290,20 @@ export default {
       if (comp.customId === `cperm_apply_${guildId}`) {
         await comp.deferUpdate().catch(() => {});
 
-        const channel = await guild.channels.fetch(state.channelId).catch(() => null);
-        if (!channel?.permissionOverwrites?.edit) {
+        const rawChannel = await guild.channels.fetch(state.channelId).catch(() => null);
+        if (!rawChannel) {
           await comp.followUp({
-            content: '❌ Channel tidak ditemukan atau tidak mendukung permission overwrite.',
+            content: '❌ Channel atau thread tidak ditemukan.',
+            flags: MessageFlags.Ephemeral,
+          }).catch(() => {});
+          return;
+        }
+
+        const isThread = rawChannel.isThread?.();
+        const targetForOverwrites = isThread && rawChannel.parent ? rawChannel.parent : rawChannel;
+        if (!targetForOverwrites?.permissionOverwrites?.edit) {
+          await comp.followUp({
+            content: '❌ Target tidak mendukung permission overwrite.',
             flags: MessageFlags.Ephemeral,
           }).catch(() => {});
           return;
@@ -288,7 +315,7 @@ export default {
         const failed = [];
 
         for (const roleId of state.roleIds) {
-          const ok = await channel.permissionOverwrites
+          const ok = await targetForOverwrites.permissionOverwrites
             .edit(roleId, permPatch, {
               reason: `Bulk permission update (${selectedPerms.map((p) => p.label).join(', ')}) by ${interaction.user.tag} via /channelperms`,
             })
@@ -301,9 +328,12 @@ export default {
 
         const permNamesText = selectedPerms.map((p) => `\`${p.label}\``).join(', ');
         const roleMentionsText = state.roleIds.map((id) => `<@&${id}>`).join(', ');
+        const targetNote = isThread && rawChannel.parent
+          ? ` (diterapkan ke parent channel <#${rawChannel.parent.id}> dari thread <#${rawChannel.id}>)`
+          : ` di <#${rawChannel.id}>`;
 
         const summary = failed.length === 0
-          ? `✅ Berhasil menerapkan **${modeMeta.label}** untuk ${permNamesText} pada ${roleMentionsText} di <#${channel.id}>.`
+          ? `✅ Berhasil menerapkan **${modeMeta.label}** untuk ${permNamesText} pada ${roleMentionsText}${targetNote}.`
           : `⚠️ Sebagian gagal diterapkan (${failed.join(', ')}). Pastikan role bot berada di atas role target dan bot punya izin **Manage Roles**.`;
 
         await comp.followUp({
