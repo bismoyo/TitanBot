@@ -86,6 +86,11 @@ function buildRows(guildId, cfg) {
         .setLabel('Admin Bypass')
         .setStyle(ButtonStyle.Secondary)
         .setEmoji('🛡️'),
+      new ButtonBuilder()
+        .setCustomId(`cmdch_dismiss_${guildId}`)
+        .setLabel('Dismiss')
+        .setStyle(ButtonStyle.Secondary)
+        .setEmoji('✖️'),
     ),
   ];
 }
@@ -131,13 +136,27 @@ export default {
         id === `cmdch_toggle_${guildId}` ||
         id === `cmdch_add_${guildId}` ||
         id === `cmdch_remove_${guildId}` ||
-        id === `cmdch_bypass_${guildId}`,
+        id === `cmdch_bypass_${guildId}` ||
+        id === `cmdch_dismiss_${guildId}`,
       onButton: async (btn) => {
         if (!isOwnerOrAdmin(btn)) {
           await btn.reply({
             content: '❌ Hanya Owner atau Administrator yang bisa mengubah pengaturan ini.',
             flags: MessageFlags.Ephemeral,
           });
+          return;
+        }
+
+        if (btn.customId === `cmdch_dismiss_${guildId}`) {
+          await btn.deferUpdate().catch(() => {});
+          const deleted = await btn.message?.delete?.().then(() => true).catch(() => false);
+          if (!deleted) {
+            await InteractionHelper.safeEditReply(interaction, {
+              content: '🔒 Dashboard ditutup.',
+              embeds: [],
+              components: [],
+            }).catch(() => {});
+          }
           return;
         }
 
