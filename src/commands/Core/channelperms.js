@@ -81,12 +81,23 @@ function canManageChannelPerms(interaction) {
 }
 
 function getOverwriteState(channel, roleId, flag) {
-  if (!flag) return 'neutral';
+  if (flag === undefined || flag === null) return 'neutral';
   const overwrite = channel?.permissionOverwrites?.cache?.get(roleId);
   if (!overwrite) return 'neutral';
-  if (overwrite.allow?.has?.(flag)) return 'allow';
-  if (overwrite.deny?.has?.(flag)) return 'deny';
-  return 'neutral';
+
+  try {
+    const resolvedBit = BigInt(PermissionsBitField.resolve(flag));
+    const allowBit = BigInt(overwrite.allow?.bitfield ?? 0n);
+    const denyBit = BigInt(overwrite.deny?.bitfield ?? 0n);
+
+    if ((allowBit & resolvedBit) === resolvedBit) return 'allow';
+    if ((denyBit & resolvedBit) === resolvedBit) return 'deny';
+    return 'neutral';
+  } catch {
+    if (overwrite.allow?.has?.(flag)) return 'allow';
+    if (overwrite.deny?.has?.(flag)) return 'deny';
+    return 'neutral';
+  }
 }
 
 function getSelectedPerms(permKeys) {
@@ -110,9 +121,11 @@ async function applyRoleOverwrite(targetChannel, roleId, selectedPerms, modeValu
       (acc, p) => acc | BigInt(PermissionsBitField.resolve(p.flag)),
       0n,
     );
-    const existing = targetChannel.permissionOverwrites.cache.get(roleId);
-    let allowBit = BigInt(existing?.allow?.bitfield ?? 0n);
-    let denyBit = BigInt(existing?.deny?.bitfield ?? 0n);
+    const fetchedOverwrite = await targetChannel.permissionOverwrites.fetch(roleId).catch(() => null)
+      || targetChannel.permissionOverwrites.cache.get(roleId);
+
+    let allowBit = BigInt(fetchedOverwrite?.allow?.bitfield ?? 0n);
+    let denyBit = BigInt(fetchedOverwrite?.deny?.bitfield ?? 0n);
 
     allowBit &= ~combinedBit;
     denyBit &= ~combinedBit;
@@ -126,8 +139,8 @@ async function applyRoleOverwrite(targetChannel, roleId, selectedPerms, modeValu
     await targetChannel.permissionOverwrites.edit(
       roleId,
       {
-        allow: new PermissionsBitField(allowBit),
-        deny: new PermissionsBitField(denyBit),
+        allow: allowBit,
+        deny: denyBit,
       },
       { reason },
     );
@@ -336,6 +349,7 @@ export default {
 
       if (comp.customId === `cperm_chan_${guildId}` && comp.isChannelSelectMenu()) {
         state.channelId = comp.values[0];
+        await guild.channels.fetch(state.channelId, { force: true }).catch(() => null);
         await comp.deferUpdate().catch(() => {});
         await refresh();
         return;
@@ -343,6 +357,9 @@ export default {
 
       if (comp.customId === `cperm_roles_${guildId}` && comp.isRoleSelectMenu()) {
         state.roleIds = [...new Set(comp.values)];
+        if (state.channelId) {
+          await guild.channels.fetch(state.channelId, { force: true }).catch(() => null);
+        }
         await comp.deferUpdate().catch(() => {});
         await refresh();
         return;
@@ -390,7 +407,7 @@ export default {
       if (comp.customId === `cperm_apply_${guildId}`) {
         await comp.deferUpdate().catch(() => {});
 
-        const rawChannel = await guild.channels.fetch(state.channelId).catch(() => null);
+        const rawChannel = await guild.channels.fetch(state.channelId, { force: true }).catch(() => null);
         if (!rawChannel) {
           await comp.followUp({
             content: '❌ Channel atau thread tidak ditemukan.',
@@ -432,6 +449,7 @@ export default {
           }
         }
 
+        await guild.channels.fetch(targetForOverwrites.id, { force: true }).catch(() => null);
         await refresh();
 
         const permNamesText = selectedPerms.map((p) => `\`${p.label}\``).join(', ');
