@@ -6,6 +6,15 @@ import { formatLogLine } from '../utils/logging/logEmbeds.js';
 
 const MAX_LOGGED_MESSAGE_CONTENT_LENGTH = 1024;
 
+function shouldSkipMessageDeleteLog(message) {
+  if (!message || !message.guild) return true;
+  if (message.author?.bot) return true;
+  if (typeof message.content === 'string' && message.content.trim().startsWith('/')) {
+    return true;
+  }
+  return false;
+}
+
 export default {
   name: Events.MessageDelete,
   once: false,
@@ -43,7 +52,7 @@ export default {
         logger.warn(`Failed to clean up reaction role data for deleted message ${message.id}:`, reactionRoleCleanupError);
       }
 
-      if (message.author?.bot) return;
+      if (shouldSkipMessageDeleteLog(message)) return;
 
       const metaLines = [
         formatLogLine('Channel', message.channel ? `${message.channel.name} ${message.channel.toString()}` : 'Unknown'),
@@ -59,7 +68,7 @@ export default {
           : message.content;
       }
 
-      if (message.attachments.size > 0) {
+      if (message.attachments?.size > 0) {
         metaLines.push(formatLogLine('Attachments', String(message.attachments.size)));
       }
 
