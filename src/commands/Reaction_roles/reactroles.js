@@ -16,10 +16,17 @@ import { getReactionRoleKey } from '../../utils/database/keys.js';
 const DASHBOARD_EPHEMERAL = MessageFlags.Ephemeral;
 const SELECT_OPTION_LABEL_LIMIT = 100;
 const SELECT_OPTION_DESCRIPTION_LIMIT = 100;
+const ASSIGN_ROLE_PANEL_COLOR = '#3498db';
 
 function truncateText(value, maxLength) {
     const text = String(value ?? '');
     return text.length > maxLength ? text.substring(0, maxLength) : text;
+}
+
+function buildRolePanelDescription(baseDescription, roles) {
+    const cleanDesc = String(baseDescription ?? '').trim();
+    const roleLines = roles.map(role => `• ${role}`).join('\n');
+    return `${cleanDesc}\n\n**Available Roles**\n${roleLines}`;
 }
 
 export default {
@@ -31,7 +38,7 @@ export default {
             subcommand
                 .setName('setup')
                 .setDescription('Set up a new reaction role panel')
-                .addChannelOption(option => 
+                .addChannelOption(option =>
                     option.setName('channel')
                         .setDescription('The channel to send the reaction role message to')
                         .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
@@ -148,9 +155,9 @@ export default {
 async function handleSetup(interaction) {
     const deferSuccess = await InteractionHelper.safeDefer(interaction);
     if (!deferSuccess) return;
-    
+
     logger.info(`Reaction role setup initiated by ${interaction.user.tag} in guild ${interaction.guild.name}`);
-    
+
     const channel = interaction.options.getChannel('channel');
     const title = interaction.options.getString('title');
     const description = interaction.options.getString('description');
@@ -172,7 +179,7 @@ async function handleSetup(interaction) {
             { permission: 'ManageRoles' }
         );
     }
-    
+
     if (!channel.permissionsFor(interaction.guild.members.me).has(PermissionFlagsBits.SendMessages)) {
         throw createError(
             `Bot cannot send messages in ${channel.name}`,
@@ -195,7 +202,7 @@ async function handleSetup(interaction) {
     const roles = [];
     const roleValidationErrors = [];
     const seenRoleIds = new Set();
-    
+
     for (let i = 1; i <= 5; i++) {
         const role = interaction.options.getRole(`role${i}`);
         if (role) {
@@ -208,30 +215,30 @@ async function handleSetup(interaction) {
                 roleValidationErrors.push(`**${role.name}** - My bot's role is positioned lower than this role in your server's role hierarchy and cannot assign it`);
                 continue;
             }
-            
+
             if (hasDangerousPermissions(role)) {
                 roleValidationErrors.push(`**${role.name}** - This role has dangerous permissions (Administrator, Manage Server, etc.)`);
                 continue;
             }
-            
+
             if (role.managed) {
                 roleValidationErrors.push(`**${role.name}** - This is a managed role (integration/bot role)`);
                 continue;
             }
-            
+
             if (role.id === interaction.guild.id) {
                 roleValidationErrors.push(`**${role.name}** - Cannot use the @everyone role`);
                 continue;
             }
-            
+
             seenRoleIds.add(role.id);
             roles.push(role);
         }
     }
-    
+
     if (roleValidationErrors.length > 0) {
         const errorMsg = `The following roles cannot be added:\n${roleValidationErrors.join('\n')}`;
-        
+
         if (roles.length === 0) {
             throw createError(
                 'No valid roles provided',
@@ -240,7 +247,7 @@ async function handleSetup(interaction) {
                 { errors: roleValidationErrors }
             );
         }
-        
+
         await interaction.followUp({
             embeds: [warningEmbed('Role Validation Warning', errorMsg)],
             flags: MessageFlags.Ephemeral
@@ -265,22 +272,16 @@ async function handleSetup(interaction) {
             .addOptions(
                 roles.map(role => ({
                     label: truncateText(role.name, SELECT_OPTION_LABEL_LIMIT),
-                    description: truncateText(`Add/remove the ${role.name} role`, SELECT_OPTION_DESCRIPTION_LIMIT),
+                    description: truncateText(`Select or remove ${role.name}`, SELECT_OPTION_DESCRIPTION_LIMIT),
                     value: role.id,
-                    emoji: '🎭'
                 }))
             )
     );
 
     const panelEmbed = new EmbedBuilder()
         .setTitle(title)
-        .setDescription(description)
-        .setColor(getColor('info'))
-        .addFields({
-            name: 'Available Roles',
-            value: roles.map(role => `• ${role}`).join('\n')
-        })
-        .setFooter({ text: 'Select roles from the dropdown menu below' });
+        .setDescription(buildRolePanelDescription(description, roles))
+        .setColor(ASSIGN_ROLE_PANEL_COLOR);
 
     const message = await channel.send({
         embeds: [panelEmbed],
@@ -376,16 +377,10 @@ async function rebuildLivePanelMessage(guild, panelData) {
         if (roleObjects.length === 0) return;
 
         const currentEmbed = msg.embeds[0];
-        const updatedEmbed = EmbedBuilder.from(currentEmbed);
-        const fields = currentEmbed.fields.map(f => ({ name: f.name, value: f.value, inline: f.inline }));
-        const roleFieldIdx = fields.findIndex(f => f.name === 'Available Roles');
-        const newRoleValue = roleObjects.map(r => `• ${r}`).join('\n');
-        if (roleFieldIdx !== -1) {
-            fields[roleFieldIdx] = { name: 'Available Roles', value: newRoleValue, inline: false };
-        } else {
-            fields.push({ name: 'Available Roles', value: newRoleValue, inline: false });
-        }
-        updatedEmbed.setFields(fields);
+        const rawDesc = (currentEmbed.description || '').split('\n\n**Available Roles**')[0] || '';
+        const updatedEmbed = EmbedBuilder.from(currentEmbed)
+            .setDescription(buildRolePanelDescription(rawDesc, roleObjects))
+            .setColor(ASSIGN_ROLE_PANEL_COLOR);
 
         const selectRow = new ActionRowBuilder().addComponents(
             new StringSelectMenuBuilder()
@@ -396,9 +391,8 @@ async function rebuildLivePanelMessage(guild, panelData) {
                 .addOptions(
                     roleObjects.map(r => ({
                         label: r.name.substring(0, 100),
-                        description: `Add/remove the ${r.name} role`.substring(0, 100),
+                        description: `Select or remove ${r.name}`.substring(0, 100),
                         value: r.id,
-                        emoji: '🎭',
                     })),
                 ),
         );
@@ -437,7 +431,7 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
         .setDescription(
             `**Title:** ${title}\n\nSelect an option below to modify a setting.${discordMsg ? `\n[Click Here to View Panel](${discordMsg.url})` : ''}`,
         )
-        .setColor(getColor('info'))
+        .setColor(ASSIGN_ROLE_PANEL_COLOR)
         .addFields(
             { name: 'Panel Status', value: formatPanelStatusField(panelStatus), inline: false },
             { name: 'Channel', value: channel ? `<#${channel.id}>` : '`Not found`', inline: true },
@@ -530,16 +524,13 @@ async function repostReactionRolePanel(guild, panelData, client, guildId, fallba
     }
 
     const title = fallbackEmbed?.title || 'Reaction Roles';
-    const description = fallbackEmbed?.description || 'Select your roles using the menu below.';
+    const rawDesc = (fallbackEmbed?.description || 'Select your roles using the menu below.')
+        .split('\n\n**Available Roles**')[0];
 
     const panelEmbed = new EmbedBuilder()
         .setTitle(title)
-        .setDescription(description)
-        .setColor(getColor('info'))
-        .addFields({
-            name: 'Available Roles',
-            value: roleObjects.map(role => `• ${role}`).join('\n'),
-        });
+        .setDescription(buildRolePanelDescription(rawDesc, roleObjects))
+        .setColor(ASSIGN_ROLE_PANEL_COLOR);
 
     const row = new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
@@ -550,9 +541,8 @@ async function repostReactionRolePanel(guild, panelData, client, guildId, fallba
             .addOptions(
                 roleObjects.map(role => ({
                     label: role.name.substring(0, 100),
-                    description: `Add/remove the ${role.name} role`.substring(0, 100),
+                    description: `Select or remove ${role.name}`.substring(0, 100),
                     value: role.id,
-                    emoji: '🎭',
                 })),
             ),
     );
@@ -663,8 +653,8 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
         ? await channel.messages.fetch(panelData.messageId).catch(() => null)
         : null;
 
-    const currentTitle = discordMsg?.embeds?.[0]?.title ?? '';
-    const currentDesc = discordMsg?.embeds?.[0]?.description ?? '';
+    const rawCurrentTitle = discordMsg?.embeds?.[0]?.title ?? '';
+    const rawCurrentDesc = (discordMsg?.embeds?.[0]?.description ?? '').split('\n\n**Available Roles**')[0];
 
     const modal = new ModalBuilder()
         .setCustomId('rr_edit_text')
@@ -675,7 +665,7 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
                     .setCustomId('panel_title')
                     .setLabel('Title')
                     .setStyle(TextInputStyle.Short)
-                    .setValue(currentTitle)
+                    .setValue(rawCurrentTitle)
                     .setMaxLength(256)
                     .setMinLength(1)
                     .setRequired(true),
@@ -685,7 +675,7 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
                     .setCustomId('panel_description')
                     .setLabel('Description')
                     .setStyle(TextInputStyle.Paragraph)
-                    .setValue(currentDesc)
+                    .setValue(rawCurrentDesc)
                     .setMaxLength(2048)
                     .setMinLength(1)
                     .setRequired(true),
@@ -721,18 +711,13 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
             .filter(Boolean);
         const updatedEmbed = EmbedBuilder.from(discordMsg.embeds[0])
             .setTitle(newTitle)
-            .setDescription(newDescription);
-        if (roleObjects.length > 0) {
-            const fields = discordMsg.embeds[0].fields?.map(f => ({ name: f.name, value: f.value, inline: f.inline })) || [];
-            const roleFieldIdx = fields.findIndex(f => f.name === 'Available Roles');
-            const newRoleValue = roleObjects.map(r => `• ${r}`).join('\n');
-            if (roleFieldIdx !== -1) {
-                fields[roleFieldIdx] = { name: 'Available Roles', value: newRoleValue, inline: false };
-            } else {
-                fields.push({ name: 'Available Roles', value: newRoleValue, inline: false });
-            }
-            updatedEmbed.setFields(fields);
-        }
+            .setDescription(
+                roleObjects.length > 0
+                    ? buildRolePanelDescription(newDescription, roleObjects)
+                    : newDescription,
+            )
+            .setColor(ASSIGN_ROLE_PANEL_COLOR);
+
         await discordMsg.edit({ embeds: [updatedEmbed] }).catch(() => {});
     }
 
@@ -770,7 +755,7 @@ async function handleAddRole(selectInteraction, rootInteraction, panelData, guil
                 .setDescription(
                     `**Current roles:** ${panelData.roles.length}/25\n\nSelect a role to add to this panel.`,
                 )
-                .setColor(getColor('info')),
+                .setColor(ASSIGN_ROLE_PANEL_COLOR),
         ],
         components: [new ActionRowBuilder().addComponents(roleSelect)],
         flags: MessageFlags.Ephemeral,
@@ -876,7 +861,7 @@ async function handleRemoveRole(selectInteraction, rootInteraction, panelData, p
         .setMaxValues(1)
         .addOptions(
             roleOptions.map(r =>
-                new StringSelectMenuOptionBuilder().setLabel(r.label).setValue(r.value).setEmoji('🎭'),
+                new StringSelectMenuOptionBuilder().setLabel(r.label).setValue(r.value),
             ),
         );
 
@@ -885,7 +870,7 @@ async function handleRemoveRole(selectInteraction, rootInteraction, panelData, p
             new EmbedBuilder()
                 .setTitle('Remove Role')
                 .setDescription('Select the role you want to remove from this panel.')
-                .setColor(getColor('info')),
+                .setColor(ASSIGN_ROLE_PANEL_COLOR),
         ],
         components: [new ActionRowBuilder().addComponents(removeSelect)],
         flags: MessageFlags.Ephemeral,
@@ -935,13 +920,12 @@ async function handleRemoveRole(selectInteraction, rootInteraction, panelData, p
                         new EmbedBuilder()
                             .setTitle('Reaction Roles Dashboard')
                             .setDescription('No panels remain. Use `/reactroles setup` to create one.')
-                            .setColor(getColor('info')),
+                            .setColor(ASSIGN_ROLE_PANEL_COLOR),
                     ],
                     components: [],
                     flags: DASHBOARD_EPHEMERAL,
                 });
             } else {
-                
                 await InteractionHelper.safeEditReply(rootInteraction, {
                     embeds: [
                         new EmbedBuilder()
@@ -962,7 +946,7 @@ async function handleRemoveRole(selectInteraction, rootInteraction, panelData, p
                 embeds: [
                     successEmbed(
                         '✅ Role Removed',
-                        `${role ? role.toString() :`<@&${roleId}>`} has been removed from the panel.`,
+                        `${role ? role.toString() : `<@&${roleId}>`} has been removed from the panel.`,
                     ),
                 ],
                 flags: MessageFlags.Ephemeral,
@@ -1076,7 +1060,7 @@ async function handleDeletePanel(btnInteraction, rootInteraction, panelData, pan
                 new EmbedBuilder()
                     .setTitle('Reaction Roles Dashboard')
                     .setDescription('No panels remain. Use `/reactroles setup` to create one.')
-                    .setColor(getColor('info')),
+                    .setColor(ASSIGN_ROLE_PANEL_COLOR),
             ],
             components: [],
             flags: DASHBOARD_EPHEMERAL,
