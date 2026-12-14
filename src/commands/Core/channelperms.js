@@ -13,8 +13,7 @@ import {
 } from 'discord.js';
 import { getColor } from '../../config/bot.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-
-const PERM_CREATE_POLLS = PermissionsBitField.Flags.CreatePolls ?? (1n << 49n);
+import { logger } from '../../utils/logger.js';
 
 const RAW_GROUP_1 = [
   { key: 'ViewChannel', label: 'View Channel', flag: PermissionsBitField.Flags.ViewChannel },
@@ -42,7 +41,7 @@ const RAW_GROUP_2 = [
   { key: 'ReadMessageHistory', label: 'Read Message History', flag: PermissionsBitField.Flags.ReadMessageHistory },
   { key: 'SendTTSMessages', label: 'Send Text-to-Speech Messages', flag: PermissionsBitField.Flags.SendTTSMessages },
   { key: 'SendVoiceMessages', label: 'Send Voice Messages', flag: PermissionsBitField.Flags.SendVoiceMessages },
-  { key: 'CreatePolls', label: 'Create Polls', flag: PERM_CREATE_POLLS },
+  { key: 'CreatePolls', label: 'Create Polls', flag: PermissionsBitField.Flags.CreatePolls },
   { key: 'UseApplicationCommands', label: 'Use Application Commands', flag: PermissionsBitField.Flags.UseApplicationCommands },
   { key: 'UseEmbeddedActivities', label: 'Use Activities', flag: PermissionsBitField.Flags.UseEmbeddedActivities },
   { key: 'UseExternalApps', label: 'Use External Apps', flag: PermissionsBitField.Flags.UseExternalApps },
@@ -336,83 +335,3 @@ export default {
         await comp.deferUpdate().catch(() => {});
         await refresh();
         return;
-      }
-
-      if (comp.customId === `cperm_mode_deny_${guildId}`) {
-        state.mode = 'deny';
-        await comp.deferUpdate().catch(() => {});
-        await refresh();
-        return;
-      }
-
-      if (comp.customId === `cperm_apply_${guildId}`) {
-        await comp.deferUpdate().catch(() => {});
-
-        const rawChannel = await guild.channels.fetch(state.channelId).catch(() => null);
-        if (!rawChannel) {
-          await comp.followUp({
-            content: '❌ Channel atau thread tidak ditemukan.',
-            flags: MessageFlags.Ephemeral,
-          }).catch(() => {});
-          return;
-        }
-
-        const isThread = rawChannel.isThread?.();
-        const targetForOverwrites = isThread && rawChannel.parent ? rawChannel.parent : rawChannel;
-        if (!targetForOverwrites?.permissionOverwrites?.edit) {
-          await comp.followUp({
-            content: '❌ Target tidak mendukung permission overwrite.',
-            flags: MessageFlags.Ephemeral,
-          }).catch(() => {});
-          return;
-        }
-
-        const selectedPerms = getSelectedPerms(state.permKeys);
-        if (selectedPerms.length === 0) {
-          await comp.followUp({
-            content: '❌ Pilih minimal satu permission terlebih dahulu.',
-            flags: MessageFlags.Ephemeral,
-          }).catch(() => {});
-          return;
-        }
-
-        const modeMeta = STATE_META[state.mode] || STATE_META.deny;
-        const permPatch = Object.fromEntries(selectedPerms.map((p) => [p.key, modeMeta.value]));
-        const failed = [];
-
-        for (const roleId of state.roleIds) {
-          const ok = await targetForOverwrites.permissionOverwrites
-            .edit(roleId, permPatch, {
-              reason: `Bulk permission update (${selectedPerms.map((p) => p.label).join(', ')}) by ${interaction.user.tag} via /channelperms`,
-            })
-            .then(() => true)
-            .catch(() => false);
-          if (!ok) failed.push(`<@&${roleId}>`);
-        }
-
-        await refresh();
-
-        const permNamesText = selectedPerms.map((p) => `\`${p.label}\``).join(', ');
-        const roleMentionsText = state.roleIds.map((id) => `<@&${id}>`).join(', ');
-        const targetNote = isThread && rawChannel.parent
-          ? ` (diterapkan ke parent channel <#${rawChannel.parent.id}> dari thread <#${rawChannel.id}>)`
-          : ` di <#${rawChannel.id}>`;
-
-        const summary = failed.length === 0
-          ? `✅ Berhasil menerapkan **${modeMeta.label}** untuk ${permNamesText} pada ${roleMentionsText}${targetNote}.`
-          : `⚠️ Sebagian gagal diterapkan (${failed.join(', ')}). Pastikan role bot berada di atas role target dan bot punya izin **Manage Roles**.`;
-
-        await comp.followUp({
-          content: summary,
-          flags: MessageFlags.Ephemeral,
-        }).catch(() => {});
-      }
-    });
-
-    collector.on('end', async () => {
-      await InteractionHelper.safeEditReply(interaction, {
-        components: [],
-      }).catch(() => {});
-    });
-  },
-};
