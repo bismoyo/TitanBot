@@ -42,9 +42,10 @@ function buildFactionCooldownMessage(accretiaRoleName, targetRoleNames, unlockAt
         : 'another faction role';
 
     return [
-        `You have been assigned the **${accretiaRoleName}** role!`,
-        `You currently have the **${accretiaRoleName}** faction role and cannot switch to ${targetText} yet.`,
-        `You can switch again at **${formatUtcTimestamp(unlockAtMs)}** (in ${formatHoursAndMinutes(remainingMs)}).`,
+        '🎭 **Faction Role Cooldown Active**',
+        `You have been assigned the **${accretiaRoleName}** role.`,
+        `Since you currently hold the **${accretiaRoleName}** role, you cannot switch to ${targetText} yet.`,
+        `You can switch roles again at **${formatUtcTimestamp(unlockAtMs)}** (**${formatHoursAndMinutes(remainingMs)}** remaining).`,
     ].join('\n');
 }
 
