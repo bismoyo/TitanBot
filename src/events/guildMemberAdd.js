@@ -1,4 +1,10 @@
-import { Events, EmbedBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import {
+  Events,
+  EmbedBuilder,
+  PermissionFlagsBits,
+  ButtonStyle,
+  ComponentType,
+} from 'discord.js';
 import { getColor, botConfig } from '../config/bot.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getWelcomeConfig } from '../utils/database.js';
@@ -14,6 +20,16 @@ function getServerFooterIconUrl(guild, client) {
     client?.user?.displayAvatarURL({ extension: 'png', size: 128 }) ||
     undefined
   );
+}
+
+function isValidHttpUrl(value) {
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 export default {
@@ -55,7 +71,6 @@ export default {
             ? formatWelcomeMessage(rawFooter, formatData)
             : `${guild.name} • Automatic Welcome`;
 
-          const showTimestamp = welcomeConfig.welcomeEmbed?.timestamp ?? true;
           const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
           if (!canEmbed) {
@@ -63,45 +78,75 @@ export default {
               content: messageContent || welcomeMessage,
             });
           } else {
-            const embed = new EmbedBuilder()
-              .setColor(welcomeConfig.welcomeEmbed?.color || getColor('success'))
-              .setTitle(embedTitle)
-              .setDescription(welcomeMessage)
-              .setThumbnail(user.displayAvatarURL())
-              .setFooter({
-                text: embedFooter,
-                iconURL: footerIconUrl,
+            const bannerUrl = welcomeConfig.welcomeImage || welcomeConfig.welcomeEmbed?.image?.url;
+            const containerComponents = [];
+
+            if (isValidHttpUrl(bannerUrl)) {
+              containerComponents.push({
+                type: 12, // Media Gallery (Banner)
+                items: [
+                  {
+                    media: {
+                      url: bannerUrl,
+                    },
+                  },
+                ],
               });
-
-            if (showTimestamp) {
-              embed.setTimestamp();
             }
 
-            if (welcomeConfig.welcomeImage) {
-              embed.setImage(welcomeConfig.welcomeImage);
-            } else if (welcomeConfig.welcomeEmbed?.image?.url) {
-              embed.setImage(welcomeConfig.welcomeEmbed.image.url);
-            }
+            const textLines = [
+              `## ${embedTitle}`,
+              messageContent ? `${messageContent}\n${welcomeMessage}` : welcomeMessage,
+              '',
+              `-# ${embedFooter}`,
+            ];
 
-            const row = new ActionRowBuilder().addComponents(
-              new ButtonBuilder()
-                .setLabel('Website')
-                .setURL('https://website-kamu.com')
-                .setStyle(ButtonStyle.Link),
-              new ButtonBuilder()
-                .setLabel('Facebook')
-                .setURL('https://facebook.com/kamu')
-                .setStyle(ButtonStyle.Link),
-              new ButtonBuilder()
-                .setLabel('Instagram')
-                .setURL('https://instagram.com/kamu')
-                .setStyle(ButtonStyle.Link),
+            containerComponents.push(
+              {
+                type: 10, // Text Display
+                content: textLines.join('\n'),
+              },
+              {
+                type: 14, // Separator
+                divider: true,
+                spacing: 1,
+              },
+              {
+                type: ComponentType.ActionRow,
+                components: [
+                  {
+                    type: ComponentType.Button,
+                    style: ButtonStyle.Link,
+                    label: 'Website',
+                    emoji: { name: '🌐' },
+                    url: 'https://website-kamu.com',
+                  },
+                  {
+                    type: ComponentType.Button,
+                    style: ButtonStyle.Link,
+                    label: 'Facebook',
+                    emoji: { name: '📘' },
+                    url: 'https://facebook.com/kamu',
+                  },
+                  {
+                    type: ComponentType.Button,
+                    style: ButtonStyle.Link,
+                    label: 'Instagram',
+                    emoji: { name: '📸' },
+                    url: 'https://instagram.com/kamu',
+                  },
+                ],
+              },
             );
 
             await channel.send({
-              content: messageContent,
-              embeds: [embed],
-              components: [row],
+              flags: 1 << 15, // MessageFlags.IsComponentsV2
+              components: [
+                {
+                  type: 17, // Container
+                  components: containerComponents,
+                },
+              ],
             });
           }
         }
