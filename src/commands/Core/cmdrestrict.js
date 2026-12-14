@@ -164,12 +164,15 @@ export default {
             .setPlaceholder('Pilih command yang akan dihapus aturannya...')
             .addOptions(keys.slice(0, 25).map((cmd) => ({ label: `/${cmd}`, value: cmd })));
 
-          const msg = await btn.reply({
+          const replyResult = await btn.reply({
             content: 'Pilih command yang ingin dihapus pembatasan channel-nya:',
             components: [new ActionRowBuilder().addComponents(menu)],
             flags: MessageFlags.Ephemeral,
-            fetchReply: true,
+            withResponse: true,
           });
+
+          const msg = replyResult?.resource?.message || (await btn.fetchReply().catch(() => null));
+          if (!msg) return;
 
           const picked = await msg
             .awaitMessageComponent({
@@ -219,15 +222,18 @@ export default {
             .setMinValues(1)
             .setMaxValues(10);
 
-          const replyMsg = await btn.reply({
+          const replyResult = await btn.reply({
             content: 'Pilih **command** lalu pilih **channel** yang diizinkan:',
             components: [
               new ActionRowBuilder().addComponents(cmdMenu),
               new ActionRowBuilder().addComponents(chanMenu),
             ],
             flags: MessageFlags.Ephemeral,
-            fetchReply: true,
+            withResponse: true,
           });
+
+          const replyMsg = replyResult?.resource?.message || (await btn.fetchReply().catch(() => null));
+          if (!replyMsg) return;
 
           let chosenCmd = null;
           let chosenChannels = null;
