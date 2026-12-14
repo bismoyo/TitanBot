@@ -12,16 +12,16 @@ function buildProgressBar(current, needed, length = 10) {
   const filled = Math.round(ratio * length);
   const empty = Math.max(0, length - filled);
   const percent = Math.floor(ratio * 100);
-  const bar = `${'▒'.repeat(filled)}${'░'.repeat(empty)}`;
+  const bar = `${'░'.repeat(filled)}${'░'.repeat(empty)}`;
   return `${bar} **${percent}%**`;
 }
 
 function resolveRewardRoleText(guild, member, roleRewards, currentLevel) {
-  if (!roleRewards || typeof roleRewards !== 'object') return '✨ `None`';
+  if (!roleRewards || typeof roleRewards !== 'object') return '`None`';
 
   if (roleRewards[currentLevel]) {
     const exactRole = guild.roles.cache.get(roleRewards[currentLevel]);
-    if (exactRole) return `🏅 ${exactRole.toString()}`;
+    if (exactRole) return exactRole.toString();
   }
 
   const eligibleLevels = Object.keys(roleRewards)
@@ -32,11 +32,11 @@ function resolveRewardRoleText(guild, member, roleRewards, currentLevel) {
   for (const lvl of eligibleLevels) {
     const role = guild.roles.cache.get(roleRewards[lvl]);
     if (role && member.roles.cache.has(role.id)) {
-      return `🏅 ${role.toString()}`;
+      return role.toString();
     }
   }
 
-  return '✨ `None`';
+  return '`None`';
 }
 
 /**
@@ -117,7 +117,7 @@ async function awardRoleReward(guild, member, roleId, level) {
     }
 
     await member.roles.add(role, `Level ${level} reward`);
-    logger.info(`🏆 Awarded role ${role.name} to ${member.user.tag} for reaching level ${level}`);
+    logger.info(`🏅 Awarded role ${role.name} to ${member.user.tag} for reaching level ${level}`);
   } catch (error) {
     logger.error(`❌ Failed to award role reward to ${member.user.id}:`, error);
   }
@@ -157,14 +157,14 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
           .replace(/{level}/g, String(levelData.level))
           .replace(/{xp}/g, String(levelData.xp))
           .replace(/{xpNeeded}/g, String(xpNeeded))
-      : `🌟 ${member.toString()} reached Level ${levelData.level}!`;
+      : `${member.toString()} reached Level ${levelData.level}!`;
 
     const embed = new EmbedBuilder()
       .setColor('#f1c40f')
       .setDescription(
         `🎉 **LEVEL UP!**\n` +
         `${headlineLine}\n\n` +
-        `🎊 **CONGRATULATIONS!**`,
+        `**CONGRATULATIONS!**`,
       )
       .setThumbnail(avatarUrl)
       .addFields(
@@ -175,7 +175,7 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
         },
         {
           name: '⭐ Level',
-          value: `⚡ **${levelData.level}**`,
+          value: `**${levelData.level}**`,
           inline: true,
         },
         {
@@ -185,12 +185,12 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
         },
         {
           name: '✨ XP Earned',
-          value: `🔥 +${xpEarned} XP`,
+          value: `+${xpEarned} XP`,
           inline: true,
         },
         {
           name: '📊 Current XP',
-          value: `💎 **${levelData.xp} / ${xpNeeded} XP**`,
+          value: `**${levelData.xp} / ${xpNeeded} XP**`,
           inline: true,
         },
         {
@@ -200,12 +200,12 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
         },
         {
           name: '📈 Progress',
-          value: `🚀 ${buildProgressBar(levelData.xp, xpNeeded, 10)}`,
+          value: buildProgressBar(levelData.xp, xpNeeded, 10),
           inline: false,
         },
       )
       .setFooter({
-        text: `⚡ ${guild.name} • Level System`,
+        text: `${guild.name} • Level System`,
         iconURL: guildIconUrl,
       })
       .setTimestamp();
