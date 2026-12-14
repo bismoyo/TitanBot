@@ -6,6 +6,7 @@ import dashboard from './modules/logging_dashboard.js';
 import channel from './modules/logging_channel.js';
 
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
+
 export default {
     data: new SlashCommandBuilder()
         .setName('logging')
@@ -61,6 +62,10 @@ export default {
 
             await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'This subcommand is not recognised.' });
         } catch (error) {
+            if (error?.code === 'InteractionCollectorError' || error?.name === 'InteractionCollectorError') {
+                await interaction.editReply({ components: [] }).catch(() => {});
+                return;
+            }
             logger.error('logging command error:', error);
             await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An unexpected error occurred.' }).catch(() => {});
         }
