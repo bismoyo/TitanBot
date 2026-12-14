@@ -12,6 +12,29 @@ function getRoleCooldownKey(guildId, userId) {
     return `rr_cooldown:${guildId}:${userId}`;
 }
 
+async function readCooldownState(client, key) {
+    const raw = await client.db?.get(key).catch(() => null);
+    if (!raw) return null;
+
+    if (typeof raw === 'object' && raw !== null) {
+        const ts = Number(raw.lastSwitchAt) || 0;
+        if (ts <= 0) return null;
+        return {
+            lastSwitchAt: ts,
+            lockedRoleId: raw.lockedRoleId || null,
+            lockedRoleName: raw.lockedRoleName || null,
+        };
+    }
+
+    const ts = Number(raw) || 0;
+    if (ts <= 0) return null;
+    return {
+        lastSwitchAt: ts,
+        lockedRoleId: null,
+        lockedRoleName: null,
+    };
+}
+
 function formatUtcTimestamp(ms) {
     const iso = new Date(ms).toISOString(); // YYYY-MM-DDTHH:mm:ss.sssZ
     return `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC`;
@@ -31,7 +54,7 @@ function buildRoleCooldownMessage(currentRoleNames, targetRoleNames, unlockAtMs)
     const remainingMs = Math.max(0, unlockAtMs - Date.now());
     const currentText = currentRoleNames.length > 0
         ? `**${currentRoleNames.join(', ')}**`
-        : 'your current role';
+        : 'your initial role';
     const targetText = targetRoleNames.length > 0
         ? `**${targetRoleNames.join(', ')}**`
         : 'another role';
@@ -102,31 +125,49 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             .filter(role => role && member.roles.cache.has(role.id));
 
         const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
-        let existingLastSwitchAt = Number(await client.db?.get(cooldownKey).catch(() => 0)) || 0;
+        let cooldownState = await readCooldownState(client, cooldownKey);
 
         // Bersihkan nilai lama jika cooldown 24 jam sebelumnya sudah berakhir
-        if (existingLastSwitchAt > 0 && (Date.now() - existingLastSwitchAt) >= ROLE_SWITCH_COOLDOWN_MS) {
-            existingLastSwitchAt = 0;
+        if (cooldownState && (Date.now() - cooldownState.lastSwitchAt) >= ROLE_SWITCH_COOLDOWN_MS) {
+            cooldownState = null;
         }
 
+        const lockedRole = cooldownState?.lockedRoleId
+            ? interaction.guild.roles.cache.get(cooldownState.lockedRoleId)
+            : null;
+
+        const effectiveHeldRoles = heldPanelRoles.length > 0
+            ? heldPanelRoles
+            : (lockedRole ? [lockedRole] : []);
+
         const isTryingToChangeRole =
-            heldPanelRoles.length > 0 &&
+            effectiveHeldRoles.length > 0 &&
             (
-                selectedRoleIds.length !== heldPanelRoles.length ||
-                heldPanelRoles.some(role => !selectedRoleIds.includes(role.id)) ||
+                selectedRoleIds.length !== effectiveHeldRoles.length ||
+                effectiveHeldRoles.some(role => !selectedRoleIds.includes(role.id)) ||
                 selectedRoleIds.some(id => availableRoleIds.includes(id) && !member.roles.cache.has(id))
             );
 
         if (isTryingToChangeRole) {
-            if (existingLastSwitchAt <= 0) {
-                existingLastSwitchAt = Date.now();
-                await client.db?.set(cooldownKey, existingLastSwitchAt).catch(() => {});
+            if (!cooldownState) {
+                const primaryRole = effectiveHeldRoles[0];
+                cooldownState = {
+                    lastSwitchAt: Date.now(),
+                    lockedRoleId: primaryRole?.id || null,
+                    lockedRoleName: primaryRole?.name || null,
+                };
+                await client.db?.set(cooldownKey, cooldownState).catch(() => {});
             }
 
-            const elapsed = Date.now() - existingLastSwitchAt;
+            const elapsed = Date.now() - cooldownState.lastSwitchAt;
             if (elapsed < ROLE_SWITCH_COOLDOWN_MS) {
-                const unlockAtMs = existingLastSwitchAt + ROLE_SWITCH_COOLDOWN_MS;
-                const currentRoleNames = heldPanelRoles.map(r => r.name);
+                // Jika member sempat keluar dan join ulang sehingga role awalnya hilang, kembalikan role awalnya
+                if (lockedRole && !member.roles.cache.has(lockedRole.id) && lockedRole.position < botRolePosition) {
+                    await member.roles.add(lockedRole).catch(() => {});
+                }
+
+                const unlockAtMs = cooldownState.lastSwitchAt + ROLE_SWITCH_COOLDOWN_MS;
+                const currentRoleNames = effectiveHeldRoles.map(r => r.name);
                 const targetRoleNames = selectedRoleIds
                     .map(id => interaction.guild.roles.cache.get(id)?.name)
                     .filter(Boolean);
@@ -142,7 +183,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         const addedRoles = [];
         const removedRoles = [];
         const skippedRoles = [];
-        let newRoleAssigned = false;
+        let newlyAssignedRole = null;
 
         for (const roleId of selectedRoleIds) {
             if (!availableRoleIds.includes(roleId)) continue;
@@ -173,7 +214,9 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                 try {
                     await member.roles.add(role);
                     addedRoles.push(role.name);
-                    newRoleAssigned = true;
+                    if (!newlyAssignedRole) {
+                        newlyAssignedRole = role;
+                    }
                 } catch (roleError) {
                     logger.error(`Failed to add role ${role.name} to ${member.user.tag}:`, roleError);
                     skippedRoles.push(role.name);
@@ -197,9 +240,13 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             }
         }
 
-        // Catat timestamp mulai 24 jam hanya jika role baru didapat dan belum ada cooldown aktif
-        if (newRoleAssigned && existingLastSwitchAt <= 0) {
-            await client.db?.set(cooldownKey, Date.now()).catch(() => {});
+        // Catat timestamp & role awal hanya saat belum ada cooldown aktif
+        if (newlyAssignedRole && !cooldownState) {
+            await client.db?.set(cooldownKey, {
+                lastSwitchAt: Date.now(),
+                lockedRoleId: newlyAssignedRole.id,
+                lockedRoleName: newlyAssignedRole.name,
+            }).catch(() => {});
         }
 
         let description = '🎭 **Roles updated successfully!**\n\n';
