@@ -179,6 +179,7 @@ function buildRows(guildId, state) {
   const selectedPerms = getSelectedPerms(state.permKeys);
   const selectedSet = new Set(selectedPerms.map((p) => p.key));
   const readyToApply = Boolean(state.channelId && state.roleIds.length > 0 && selectedPerms.length > 0);
+  const hasSelectedPerms = selectedPerms.length > 0;
 
   return [
     new ActionRowBuilder().addComponents(
@@ -207,7 +208,7 @@ function buildRows(guildId, state) {
       new StringSelectMenuBuilder()
         .setCustomId(`cperm_perm1_${guildId}`)
         .setPlaceholder('3A. Pilih permission (Channel, Thread, Embed, Emoji)...')
-        .setMinValues(1)
+        .setMinValues(0)
         .setMaxValues(Math.max(1, PERM_OPTIONS_GROUP_1.length))
         .addOptions(
           PERM_OPTIONS_GROUP_1.map((p) => ({
@@ -221,7 +222,7 @@ function buildRows(guildId, state) {
       new StringSelectMenuBuilder()
         .setCustomId(`cperm_perm2_${guildId}`)
         .setPlaceholder('3B. Pilih permission (Messages, Threads, Apps)...')
-        .setMinValues(1)
+        .setMinValues(0)
         .setMaxValues(Math.max(1, PERM_OPTIONS_GROUP_2.length))
         .addOptions(
           PERM_OPTIONS_GROUP_2.map((p) => ({
@@ -245,8 +246,13 @@ function buildRows(guildId, state) {
         .setLabel('Deny ✗')
         .setStyle(state.mode === 'deny' ? ButtonStyle.Danger : ButtonStyle.Secondary),
       new ButtonBuilder()
+        .setCustomId(`cperm_clear_${guildId}`)
+        .setLabel('Clear')
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(!hasSelectedPerms),
+      new ButtonBuilder()
         .setCustomId(`cperm_apply_${guildId}`)
-        .setLabel('Apply to Selected Roles')
+        .setLabel('Apply')
         .setStyle(ButtonStyle.Primary)
         .setEmoji('⚡')
         .setDisabled(!readyToApply),
@@ -327,7 +333,8 @@ export default {
       if (comp.customId === `cperm_perm1_${guildId}` && comp.isStringSelectMenu()) {
         const group1Keys = new Set(PERM_OPTIONS_GROUP_1.map((p) => p.key));
         const keptFromGroup2 = state.permKeys.filter((k) => !group1Keys.has(k));
-        state.permKeys = [...new Set([...keptFromGroup2, ...comp.values])];
+        const nextGroup1 = [...new Set(comp.values.filter((k) => group1Keys.has(k)))];
+        state.permKeys = [...keptFromGroup2, ...nextGroup1];
         await comp.deferUpdate().catch(() => {});
         await refresh();
         return;
@@ -336,7 +343,8 @@ export default {
       if (comp.customId === `cperm_perm2_${guildId}` && comp.isStringSelectMenu()) {
         const group2Keys = new Set(PERM_OPTIONS_GROUP_2.map((p) => p.key));
         const keptFromGroup1 = state.permKeys.filter((k) => !group2Keys.has(k));
-        state.permKeys = [...new Set([...keptFromGroup1, ...comp.values])];
+        const nextGroup2 = [...new Set(comp.values.filter((k) => group2Keys.has(k)))];
+        state.permKeys = [...keptFromGroup1, ...nextGroup2];
         await comp.deferUpdate().catch(() => {});
         await refresh();
         return;
@@ -358,6 +366,13 @@ export default {
 
       if (comp.customId === `cperm_mode_deny_${guildId}`) {
         state.mode = 'deny';
+        await comp.deferUpdate().catch(() => {});
+        await refresh();
+        return;
+      }
+
+      if (comp.customId === `cperm_clear_${guildId}`) {
+        state.permKeys = [];
         await comp.deferUpdate().catch(() => {});
         await refresh();
         return;
