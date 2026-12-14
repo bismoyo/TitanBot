@@ -112,6 +112,8 @@ export default {
       return;
     }
 
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
     const guildId = interaction.guild.id;
     const guildConfig = await getGuildConfig(client, guildId);
     let cfg = normalizeChannelRestrictionConfig(guildConfig.commandChannelRestrictions);
