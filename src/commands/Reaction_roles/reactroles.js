@@ -29,6 +29,52 @@ function buildRolePanelDescription(baseDescription, roles) {
     return `${cleanDesc}\n\n**Available Roles**\n${roleLines}`;
 }
 
+function isValidHttpUrl(value) {
+    if (!value) return false;
+    try {
+        const parsed = new URL(String(value).trim());
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+        return false;
+    }
+}
+
+function isFooterEnabled(panelData, discordMsg) {
+    if (typeof panelData?.footerEnabled === 'boolean') {
+        return panelData.footerEnabled;
+    }
+    return Boolean(discordMsg?.embeds?.[0]?.footer?.text);
+}
+
+function applyPanelVisuals(embed, guild, { bannerUrl = undefined, footerEnabled = true } = {}) {
+    if (footerEnabled) {
+        const guildIconUrl = guild?.iconURL({ size: 128, extension: 'png' }) || undefined;
+        embed.setFooter({
+            text: `${guild?.name || 'Server'} • Role Selection`,
+            iconURL: guildIconUrl,
+        });
+    } else {
+        embed.setFooter(null);
+    }
+
+    if (bannerUrl !== undefined) {
+        const trimmed = String(bannerUrl || '').trim();
+        if (isValidHttpUrl(trimmed)) {
+            embed.setImage(trimmed);
+        } else if (!trimmed) {
+            embed.setImage(null);
+        }
+    }
+
+    return embed;
+}
+
+async function persistPanelData(client, guildId, panelData) {
+    if (!client?.db || !guildId || !panelData?.messageId) return;
+    const key = getReactionRoleKey(guildId, panelData.messageId);
+    await client.db.set(key, panelData);
+}
+
 export default {
     data: new SlashCommandBuilder()
         .setName('reactroles')
@@ -278,10 +324,14 @@ async function handleSetup(interaction) {
             )
     );
 
-    const panelEmbed = new EmbedBuilder()
-        .setTitle(title)
-        .setDescription(buildRolePanelDescription(description, roles))
-        .setColor(ASSIGN_ROLE_PANEL_COLOR);
+    const panelEmbed = applyPanelVisuals(
+        new EmbedBuilder()
+            .setTitle(title)
+            .setDescription(buildRolePanelDescription(description, roles))
+            .setColor(ASSIGN_ROLE_PANEL_COLOR),
+        interaction.guild,
+        { bannerUrl: null, footerEnabled: true },
+    );
 
     const message = await channel.send({
         embeds: [panelEmbed],
@@ -297,6 +347,12 @@ async function handleSetup(interaction) {
             message.id,
             roleIds
         );
+        const savedPanel = await interaction.client.db.get(getReactionRoleKey(interaction.guildId, message.id));
+        if (savedPanel && typeof savedPanel === 'object') {
+            savedPanel.footerEnabled = true;
+            savedPanel.bannerUrl = '';
+            await persistPanelData(interaction.client, interaction.guildId, savedPanel);
+        }
     } catch (saveError) {
         // The panel is already posted but its data failed to persist, so the dropdown
         // would not work. Remove the orphaned message before surfacing the error.
@@ -378,9 +434,18 @@ async function rebuildLivePanelMessage(guild, panelData) {
 
         const currentEmbed = msg.embeds[0];
         const rawDesc = (currentEmbed.description || '').split('\n\n**Available Roles**')[0] || '';
-        const updatedEmbed = EmbedBuilder.from(currentEmbed)
-            .setDescription(buildRolePanelDescription(rawDesc, roleObjects))
-            .setColor(ASSIGN_ROLE_PANEL_COLOR);
+        const effectiveBanner = panelData.bannerUrl !== undefined
+            ? panelData.bannerUrl
+            : (currentEmbed.image?.url || '');
+        const effectiveFooter = isFooterEnabled(panelData, msg);
+
+        const updatedEmbed = applyPanelVisuals(
+            EmbedBuilder.from(currentEmbed)
+                .setDescription(buildRolePanelDescription(rawDesc, roleObjects))
+                .setColor(ASSIGN_ROLE_PANEL_COLOR),
+            guild,
+            { bannerUrl: effectiveBanner, footerEnabled: effectiveFooter },
+        );
 
         const selectRow = new ActionRowBuilder().addComponents(
             new StringSelectMenuBuilder()
@@ -423,6 +488,10 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
         panelData.roles.length > 0
             ? panelData.roles.map(id => `<@&${id}>`).join(',')
             : '`None`';
+    const footerActive = isFooterEnabled(panelData, discordMsg);
+    const activeBannerUrl = panelData.bannerUrl !== undefined
+        ? panelData.bannerUrl
+        : (discordMsg?.embeds?.[0]?.image?.url || '');
 
     const embed = new EmbedBuilder()
         .setTitle('Reaction Roles Dashboard')
@@ -434,6 +503,9 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
             { name: 'Panel Status', value: formatPanelStatusField(panelStatus), inline: false },
             { name: 'Channel', value: channel ? `<#${channel.id}>` : '`Not found`', inline: true },
             { name: 'Roles', value: `\`${panelData.roles.length} / 25\``, inline: true },
+            { name: 'Footer', value: footerActive ? '`Enabled`' : '`Disabled`', inline: true },
+            { name: 'Banner', value: activeBannerUrl ? `\`Configured\`` : '`None`', inline: true },
+            { name: '\u200B', value: '\u200B', inline: true },
             { name: '\u200B', value: '\u200B', inline: true },
             { name: 'Role List', value: roleList, inline: false },
         )
@@ -448,9 +520,14 @@ function buildReactionRoleDashboardPayload(panelData, discordMsg, guildId, guild
             .setEmoji('📌'),
         new ButtonBuilder()
             .setCustomId(`rr_edit_text_${guildId}`)
-            .setLabel('Edit Panel Text')
+            .setLabel('Edit Panel & Banner')
             .setStyle(ButtonStyle.Primary)
             .setEmoji('✏️'),
+        new ButtonBuilder()
+            .setCustomId(`rr_toggle_footer_${guildId}`)
+            .setLabel(footerActive ? 'Disable Footer' : 'Enable Footer')
+            .setStyle(footerActive ? ButtonStyle.Secondary : ButtonStyle.Success)
+            .setEmoji('🏷️'),
         new ButtonBuilder()
             .setCustomId(`rr_delete_${guildId}`)
             .setLabel('Delete Panel')
@@ -491,7 +568,7 @@ async function migrateReactionRoleMessageId(client, guildId, panelData, newMessa
     if (!newMessageId || panelData.messageId === newMessageId) return;
     const oldKey = getReactionRoleKey(guildId, panelData.messageId);
     panelData.messageId = newMessageId;
-    await client.db.set(getReactionRoleKey(guildId, newMessageId), panelData);
+    await persistPanelData(client, guildId, panelData);
     await client.db.delete(oldKey).catch(() => {});
 }
 
@@ -521,11 +598,19 @@ async function repostReactionRolePanel(guild, panelData, client, guildId, fallba
     const title = fallbackEmbed?.title || 'Reaction Roles';
     const rawDesc = (fallbackEmbed?.description || 'Select your roles using the menu below.')
         .split('\n\n**Available Roles**')[0];
+    const bannerUrl = panelData.bannerUrl !== undefined
+        ? panelData.bannerUrl
+        : (fallbackEmbed?.image?.url || '');
+    const footerEnabled = isFooterEnabled(panelData, existingMsg);
 
-    const panelEmbed = new EmbedBuilder()
-        .setTitle(title)
-        .setDescription(buildRolePanelDescription(rawDesc, roleObjects))
-        .setColor(ASSIGN_ROLE_PANEL_COLOR);
+    const panelEmbed = applyPanelVisuals(
+        new EmbedBuilder()
+            .setTitle(title)
+            .setDescription(buildRolePanelDescription(rawDesc, roleObjects))
+            .setColor(ASSIGN_ROLE_PANEL_COLOR),
+        guild,
+        { bannerUrl, footerEnabled },
+    );
 
     const row = new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
@@ -545,6 +630,48 @@ async function repostReactionRolePanel(guild, panelData, client, guildId, fallba
     const sent = await channel.send({ embeds: [panelEmbed], components: [row] });
     await migrateReactionRoleMessageId(client, guildId, panelData, sent.id);
     return sent;
+}
+
+async function handleToggleFooter(buttonInteraction, rootInteraction, panelData, guildId, guild, client) {
+    await buttonInteraction.deferUpdate();
+
+    const channel = guild.channels.cache.get(panelData.channelId);
+    const discordMsg = channel
+        ? await channel.messages.fetch(panelData.messageId).catch(() => null)
+        : null;
+
+    const currentFooter = isFooterEnabled(panelData, discordMsg);
+    const nextFooter = !currentFooter;
+    panelData.footerEnabled = nextFooter;
+    await persistPanelData(client, guildId, panelData);
+
+    if (discordMsg?.embeds?.[0]) {
+        const currentEmbed = discordMsg.embeds[0];
+        const currentBanner = panelData.bannerUrl !== undefined
+            ? panelData.bannerUrl
+            : (currentEmbed.image?.url || '');
+        const updatedEmbed = applyPanelVisuals(
+            EmbedBuilder.from(currentEmbed),
+            guild,
+            { bannerUrl: currentBanner, footerEnabled: nextFooter },
+        );
+        await discordMsg.edit({ embeds: [updatedEmbed] }).catch(() => {});
+    }
+
+    await buttonInteraction.followUp({
+        embeds: [
+            successEmbed(
+                'Footer Updated',
+                nextFooter ? 'Panel footer has been **enabled**.' : 'Panel footer has been **disabled**.',
+            ),
+        ],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    const refreshedMsg = channel
+        ? await channel.messages.fetch(panelData.messageId).catch(() => null)
+        : null;
+    await showPanelDashboard(rootInteraction, panelData, refreshedMsg, guildId, guild, client);
 }
 
 async function handleDashboard(interaction, selectedPanelId) {
@@ -593,6 +720,7 @@ async function handleDashboard(interaction, selectedPanelId) {
         selectMenuId: `rr_opts_${guildId}`,
         buttonMatcher: (customId) =>
             customId === `rr_edit_text_${guildId}` ||
+            customId === `rr_toggle_footer_${guildId}` ||
             customId === `rr_delete_${guildId}` ||
             customId === `rr_repost_${guildId}`,
         onSelect: async (selectInteraction) => {
@@ -632,6 +760,11 @@ async function handleDashboard(interaction, selectedPanelId) {
                 return;
             }
 
+            if (btnInteraction.customId === `rr_toggle_footer_${guildId}`) {
+                await handleToggleFooter(btnInteraction, interaction, panelData, guildId, guild, client);
+                return;
+            }
+
             if (btnInteraction.customId === `rr_edit_text_${guildId}`) {
                 await handleEditText(btnInteraction, interaction, panelData, guildId, guild, client);
                 return;
@@ -652,10 +785,13 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
 
     const rawCurrentTitle = discordMsg?.embeds?.[0]?.title ?? '';
     const rawCurrentDesc = (discordMsg?.embeds?.[0]?.description ?? '').split('\n\n**Available Roles**')[0];
+    const rawCurrentBanner = panelData.bannerUrl !== undefined
+        ? panelData.bannerUrl
+        : (discordMsg?.embeds?.[0]?.image?.url ?? '');
 
     const modal = new ModalBuilder()
         .setCustomId('rr_edit_text')
-        .setTitle('Edit Panel Text')
+        .setTitle('Edit Panel & Banner')
         .addComponents(
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
@@ -676,6 +812,15 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
                     .setMaxLength(2048)
                     .setMinLength(1)
                     .setRequired(true),
+            ),
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('panel_banner_url')
+                    .setLabel('Banner Image URL (kosongkan untuk hapus)')
+                    .setStyle(TextInputStyle.Short)
+                    .setValue(rawCurrentBanner)
+                    .setMaxLength(500)
+                    .setRequired(false),
             ),
         );
 
@@ -701,25 +846,41 @@ async function handleEditText(buttonInteraction, rootInteraction, panelData, gui
 
     const newTitle = submitted.fields.getTextInputValue('panel_title').trim();
     const newDescription = submitted.fields.getTextInputValue('panel_description').trim();
+    const newBannerInput = submitted.fields.getTextInputValue('panel_banner_url')?.trim() || '';
+
+    if (newBannerInput && !isValidHttpUrl(newBannerInput)) {
+        await replyUserError(submitted, {
+            type: ErrorTypes.VALIDATION,
+            message: 'Banner URL must be a valid http or https link.',
+        });
+        return;
+    }
+
+    panelData.bannerUrl = newBannerInput;
+    await persistPanelData(client, guildId, panelData);
 
     if (discordMsg) {
         const roleObjects = panelData.roles
             .map(id => guild.roles.cache.get(id))
             .filter(Boolean);
-        const updatedEmbed = EmbedBuilder.from(discordMsg.embeds[0])
-            .setTitle(newTitle)
-            .setDescription(
-                roleObjects.length > 0
-                    ? buildRolePanelDescription(newDescription, roleObjects)
-                    : newDescription,
-            )
-            .setColor(ASSIGN_ROLE_PANEL_COLOR);
+        const updatedEmbed = applyPanelVisuals(
+            EmbedBuilder.from(discordMsg.embeds[0])
+                .setTitle(newTitle)
+                .setDescription(
+                    roleObjects.length > 0
+                        ? buildRolePanelDescription(newDescription, roleObjects)
+                        : newDescription,
+                )
+                .setColor(ASSIGN_ROLE_PANEL_COLOR),
+            guild,
+            { bannerUrl: newBannerInput, footerEnabled: isFooterEnabled(panelData, discordMsg) },
+        );
 
         await discordMsg.edit({ embeds: [updatedEmbed] }).catch(() => {});
     }
 
     await submitted.reply({
-        embeds: [successEmbed('Panel Updated', 'The title and description have been updated.')],
+        embeds: [successEmbed('Panel Updated', 'The title, description, and banner have been updated.')],
         flags: MessageFlags.Ephemeral,
     });
 
@@ -807,8 +968,7 @@ async function handleAddRole(selectInteraction, rootInteraction, panelData, guil
         }
 
         panelData.roles.push(role.id);
-        const key = getReactionRoleKey(guildId, panelData.messageId);
-        await client.db.set(key, panelData);
+        await persistPanelData(client, guildId, panelData);
 
         await rebuildLivePanelMessage(guild, panelData);
 
@@ -935,8 +1095,7 @@ async function handleRemoveRole(selectInteraction, rootInteraction, panelData, p
                 });
             }
         } else {
-            const key = getReactionRoleKey(guildId, panelData.messageId);
-            await client.db.set(key, panelData);
+            await persistPanelData(client, guildId, panelData);
             await rebuildLivePanelMessage(guild, panelData);
 
             await removeInteraction.followUp({
