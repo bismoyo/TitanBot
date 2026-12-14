@@ -191,7 +191,7 @@ async function handleLeveling(message, client) {
     }
 
     const levelingConfig = await getLevelingConfig(client, message.guild.id);
-    
+
     if (!levelingConfig?.enabled) {
       return;
     }
@@ -200,11 +200,15 @@ async function handleLeveling(message, client) {
       return;
     }
 
+    const member =
+      message.member ||
+      (await message.guild.members.fetch(message.author.id).catch(() => null));
+    if (!member) {
+      return;
+    }
+
     if (levelingConfig.ignoredRoles?.length > 0) {
-      const member = await message.guild.members.fetch(message.author.id).catch(() => {
-        return null;
-      });
-      if (member && member.roles.cache.some(role => levelingConfig.ignoredRoles.includes(role.id))) {
+      if (member.roles.cache.some(role => levelingConfig.ignoredRoles.includes(role.id))) {
         return;
       }
     }
@@ -219,16 +223,16 @@ async function handleLeveling(message, client) {
 
     const userData = await getUserLevelData(client, message.guild.id, message.author.id);
 
-    const cooldownTime = levelingConfig.xpCooldown || 60;
+    const cooldownSeconds = levelingConfig.xpCooldown ?? 60;
     const now = Date.now();
     const timeSinceLastMessage = now - (userData.lastMessage || 0);
 
-    if (timeSinceLastMessage < cooldownTime * 1000) {
+    if (timeSinceLastMessage < cooldownSeconds * 1000) {
       return;
     }
 
-    const minXP = levelingConfig.xpRange?.min || levelingConfig.xpPerMessage?.min || 15;
-    const maxXP = levelingConfig.xpRange?.max || levelingConfig.xpPerMessage?.max || 25;
+    const minXP = levelingConfig.xpRange?.min ?? levelingConfig.xpPerMessage?.min ?? 15;
+    const maxXP = levelingConfig.xpRange?.max ?? levelingConfig.xpPerMessage?.max ?? 25;
 
     const safeMinXP = Math.max(1, minXP);
     const safeMaxXP = Math.max(safeMinXP, maxXP);
@@ -240,7 +244,7 @@ async function handleLeveling(message, client) {
       finalXP = Math.floor(finalXP * levelingConfig.xpMultiplier);
     }
 
-    const result = await addXp(client, message.guild, message.member, finalXP);
+    const result = await addXp(client, message.guild, member, finalXP);
 
     if (result?.leveledUp) {
       logger.info(
