@@ -117,10 +117,6 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
         })
         .setTimestamp();
 
-    if (isValidHttpUrl(config.ticketPanelBannerUrl)) {
-        embed.setImage(config.ticketPanelBannerUrl);
-    }
-
     const categoryRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId('create_ticket:type:donation')
