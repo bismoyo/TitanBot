@@ -112,10 +112,6 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
     ].join('\n');
 
     const description = config.ticketPanelMessage || defaultDescription;
-
-    const footerText = guild
-        ? `${guild.name} • Click a button below to get started`
-        : 'Click a button below to get started';
     const footerIconUrl = getServerFooterIconUrl(guild, client);
 
     const embed = new EmbedBuilder()
