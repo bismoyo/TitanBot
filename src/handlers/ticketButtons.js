@@ -10,6 +10,12 @@ import { replyUserError, ErrorTypes, handleInteractionError, createError } from 
 import { getTicketPermissionContext } from '../utils/ticket/ticketPermissions.js';
 import { PRIORITY_MAP } from '../utils/helpers.js';
 
+const TICKET_TYPES = {
+  donation: { label: 'Donation', emoji: '💎' },
+  bug: { label: 'Bug', emoji: '🐛' },
+  cheat: { label: 'Cheat', emoji: '🚨' },
+};
+
 function escapeHtml(text) {
   if (!text) return '';
   return String(text)
@@ -105,16 +111,21 @@ async function ensureTicketPermission(interaction, client, actionLabel, options 
 
 const createTicketHandler = {
   name: 'create_ticket',
-  // Dipakai untuk dua langkah:
-  //   - tombol panel `create_ticket`          -> tampilkan pilihan prioritas
-  //   - tombol prioritas `create_ticket:<p>`  -> buka modal alasan
+  // Alur:
+  //   1. Tombol panel: create_ticket:type:<donation|bug|cheat> -> tampilkan pilihan priority
+  //   2. Tombol priority: create_ticket:priority:<type>:<priority> -> buka modal alasan
   async execute(interaction, client, args) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const selectedPriority = args?.[0] ?? interaction.customId.split(':')[1];
+      const parts = interaction.customId.split(':');
+      const mode = parts[1];
 
-      if (selectedPriority) {
+      // Langkah 2: User sudah memilih priority -> buka modal alasan
+      if (mode === 'priority' || (mode && PRIORITY_MAP[mode])) {
+        const ticketType = mode === 'priority' ? parts[2] : 'support';
+        const selectedPriority = mode === 'priority' ? parts[3] : mode;
+
         if (!PRIORITY_MAP[selectedPriority]) {
           await interaction.update({
             content: '❌ Prioritas tidak valid. Silakan klik tombol buat ticket lagi.',
@@ -124,9 +135,11 @@ const createTicketHandler = {
         }
 
         const info = PRIORITY_MAP[selectedPriority];
+        const typeLabel = TICKET_TYPES[ticketType]?.label || 'Support';
+
         const modal = new ModalBuilder()
-          .setCustomId(`create_ticket_modal:${selectedPriority}`)
-          .setTitle(`Create a Ticket (${info.label || selectedPriority})`.slice(0, 45));
+          .setCustomId(`create_ticket_modal:${ticketType}:${selectedPriority}`)
+          .setTitle(`${typeLabel} Ticket (${info.label || selectedPriority})`.slice(0, 45));
 
         const reasonInput = new TextInputBuilder()
           .setCustomId('reason')
@@ -141,6 +154,10 @@ const createTicketHandler = {
         return;
       }
 
+      // Langkah 1: User klik tombol Donation / Bug / Cheat
+      const ticketType = mode === 'type' && TICKET_TYPES[parts[2]] ? parts[2] : 'support';
+      const typeInfo = TICKET_TYPES[ticketType];
+
       const rateLimitKey = `${interaction.user.id}:create_ticket`;
       const allowed = await checkRateLimit(rateLimitKey, 3, 60000);
       if (!allowed) {
@@ -150,10 +167,10 @@ const createTicketHandler = {
 
       const config = await getGuildConfig(client, interaction.guildId);
       const maxTicketsPerUser = config.maxTicketsPerUser || 3;
-      
+
       const { getUserTicketCount } = await import('../services/ticket.js');
       const currentTicketCount = await getUserTicketCount(interaction.guildId, interaction.user.id);
-      
+
       if (currentTicketCount >= maxTicketsPerUser) {
         return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `You have reached the maximum number of open tickets (${maxTicketsPerUser}).\n\nPlease close your existing tickets before creating a new one.\n\n**Current Tickets:** ${currentTicketCount}/${maxTicketsPerUser}` });
       }
@@ -161,7 +178,7 @@ const createTicketHandler = {
       const priorityRow = new ActionRowBuilder().addComponents(
         Object.entries(PRIORITY_MAP).slice(0, 5).map(([value, info]) => {
           const button = new ButtonBuilder()
-            .setCustomId(`create_ticket:${value}`)
+            .setCustomId(`create_ticket:priority:${ticketType}:${value}`)
             .setLabel(info.label || value)
             .setStyle(
               value === 'urgent' ? ButtonStyle.Danger
@@ -175,8 +192,9 @@ const createTicketHandler = {
         })
       );
 
+      const categoryText = typeInfo ? `${typeInfo.emoji} **${typeInfo.label}**` : '**Support**';
       await interaction.reply({
-        content: '**Pilih tingkat prioritas untuk ticket kamu:**',
+        content: `Kategori: ${categoryText}\n**Pilih tingkat prioritas untuk ticket kamu:**`,
         components: [priorityRow],
         flags: MessageFlags.Ephemeral,
       });
@@ -195,24 +213,27 @@ const createTicketModalHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const priority = args?.[0] ?? interaction.customId.split(':')[1] ?? 'none';
+      const parts = interaction.customId.split(':');
+      const hasType = parts.length >= 3;
+      const ticketType = hasType ? parts[1] : 'support';
+      const priority = hasType ? parts[2] : (args?.[0] ?? parts[1] ?? 'none');
+
       if (!PRIORITY_MAP[priority]) {
         await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'Invalid ticket priority. Please try creating the ticket again.' });
         return;
       }
 
-      // Modal berasal dari tombol prioritas -> ganti pesan picker tadi dengan hasilnya.
       if (interaction.isFromMessage?.()) {
         await interaction.deferUpdate();
       } else {
         const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
         if (!deferSuccess) return;
       }
-      
+
       const reason = interaction.fields.getTextInputValue('reason');
       const config = await getGuildConfig(client, interaction.guildId);
       const categoryId = config.ticketCategoryId || null;
-      
+
       const { channel } = await createTicket(
         interaction.guild,
         interaction.member,
@@ -221,13 +242,28 @@ const createTicketModalHandler = {
         priority
       );
 
+      // Ubah nama channel sesuai kategori (donation-..., bug-..., cheat-...)
+      if (channel && TICKET_TYPES[ticketType]) {
+        const baseName = channel.name.replace(/^ticket-/i, '');
+        const newChannelName = `${ticketType}-${baseName}`.slice(0, 100);
+        await channel.setName(newChannelName).catch(() => {});
+      }
+
+      // Kirim auto-message ke dalam channel ticket yang baru dibuat
+      if (channel) {
+        const typeLabel = TICKET_TYPES[ticketType]?.label || 'Support';
+        await channel.send({
+          content: `Halo ${interaction.user}, terima kasih sudah memakai layanan support tickets (**${typeLabel}**). Mohon menunggu, staff kami akan segera membalas ticket Anda.`,
+        }).catch(() => {});
+      }
+
       const info = PRIORITY_MAP[priority];
       await interaction.editReply({
         content: null,
         components: [],
         embeds: [successEmbed(
           'Ticket Created',
-          `Your ticket has been created in ${channel}!\n**Priority:** ${info.emoji ? `${info.emoji} ` : ''}${info.label || priority}`
+          `Your ticket has been created in ${channel}!\n**Category:** ${TICKET_TYPES[ticketType]?.label || 'Support'}\n**Priority:** ${info.emoji ? `${info.emoji} ` : ''}${info.label || priority}`
         )]
       });
     } catch (error) {
@@ -307,7 +343,7 @@ const claimTicketHandler = {
 
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
-      
+
       await claimTicket(interaction.channel, interaction.user);
       await interaction.editReply({ embeds: [successEmbed('Ticket Claimed', 'You have claimed this ticket.')] });
     } catch (error) {
@@ -331,7 +367,7 @@ const priorityTicketHandler = {
 
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
-      
+
       const priority = args?.[0];
       if (!priority) {
         await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'A priority value is required.' });
@@ -371,13 +407,12 @@ const pinTicketHandler = {
       }
 
       const hasPingEmoji = channel.name.startsWith('📌');
-      
+
       if (hasPingEmoji) {
-        
         const newName = channel.name.replace(/^📌\s*/, '');
         await channel.edit({
           name: newName,
-          position: 999 
+          position: 999
         });
 
         await interaction.editReply({
@@ -396,11 +431,10 @@ const pinTicketHandler = {
           userId: interaction.user.id
         });
       } else {
-        
         const pinnedName = `📌 ${channel.name}`;
         await channel.edit({
           name: pinnedName,
-          position: 0 
+          position: 0
         });
 
         await interaction.editReply({
@@ -457,7 +491,7 @@ const unclaimTicketHandler = {
 
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
-      
+
       const { unclaimTicket } = await import('../services/ticket.js');
       await unclaimTicket(interaction.channel, interaction.member);
       await interaction.editReply({ embeds: [successEmbed('Ticket Unclaimed', 'This ticket has been unclaimed.')] });
@@ -482,7 +516,7 @@ const reopenTicketHandler = {
 
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
-      
+
       const { reopenTicket } = await import('../services/ticket.js');
       const { movedToOpenCategory, openCategoryMoveFailed } = await reopenTicket(interaction.channel, interaction.member);
       let reopenMessage = 'This ticket has been reopened.';
@@ -511,7 +545,7 @@ const deleteTicketHandler = {
 
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
-      
+
       const { deleteTicket } = await import('../services/ticket.js');
       await deleteTicket(interaction.channel, interaction.member);
       await interaction.editReply({ embeds: [successEmbed('Ticket Deleted', 'This ticket will be deleted shortly.')] });
@@ -527,14 +561,14 @@ const deleteTicketHandler = {
 };
 
 export default createTicketHandler;
-export { 
-  createTicketModalHandler, 
+export {
+  createTicketModalHandler,
   closeTicketModalHandler,
-  closeTicketHandler, 
-  claimTicketHandler, 
+  closeTicketHandler,
+  claimTicketHandler,
   priorityTicketHandler,
   pinTicketHandler,
   unclaimTicketHandler,
   reopenTicketHandler,
-  deleteTicketHandler 
+  deleteTicketHandler
 };
