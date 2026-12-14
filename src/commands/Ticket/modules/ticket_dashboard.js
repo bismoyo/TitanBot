@@ -283,7 +283,7 @@ function buildSelectMenu(guildId) {
                 .setEmoji('📝'),
             new StringSelectMenuOptionBuilder()
                 .setLabel('Upload Banner Image')
-                .setDescription('Kirim file gambar di chat untuk dijadikan banner panel')
+                .setDescription('Drop file gambar di modal untuk dijadikan banner panel')
                 .setValue('panel_banner_upload')
                 .setEmoji('📤'),
             new StringSelectMenuOptionBuilder()
@@ -556,8 +556,28 @@ async function handlePanelBannerUpload(selectInteraction, rootInteraction, guild
 
     if (!submitted) return;
 
-    const attachmentsMap = submitted.fields?.getUploadedFiles?.('banner_file_upload') ?? submitted.resolved?.attachments;
-    const attachment = attachmentsMap?.first?.() ?? (attachmentsMap ? [...attachmentsMap.values()][0] : null);
+    const uploadedCollection = submitted.fields?.getUploadedFiles?.('banner_file_upload');
+    const resolvedAttachments =
+        submitted.data?.resolved?.attachments ?? submitted.resolved?.attachments;
+
+    let attachment = null;
+    if (uploadedCollection && typeof uploadedCollection.first === 'function') {
+        attachment = uploadedCollection.first();
+    } else if (uploadedCollection instanceof Map || uploadedCollection instanceof Set) {
+        attachment = [...uploadedCollection.values()][0] ?? null;
+    } else if (Array.isArray(uploadedCollection)) {
+        attachment = uploadedCollection[0] ?? null;
+    }
+
+    if (!attachment && resolvedAttachments) {
+        if (typeof resolvedAttachments.first === 'function') {
+            attachment = resolvedAttachments.first();
+        } else if (resolvedAttachments instanceof Map) {
+            attachment = [...resolvedAttachments.values()][0] ?? null;
+        } else if (typeof resolvedAttachments === 'object') {
+            attachment = Object.values(resolvedAttachments)[0] ?? null;
+        }
+    }
 
     if (!attachment?.url) {
         await replyUserError(submitted, {
@@ -587,65 +607,6 @@ async function handlePanelBannerUpload(selectInteraction, rootInteraction, guild
     });
 
     await refreshDashboard(rootInteraction, guildConfig, guildId, client);
-}
-
-    const msgCollector = rootInteraction.channel.createMessageCollector({
-        filter: m => m.author.id === selectInteraction.user.id,
-        time: 60_000,
-        max: 1,
-    });
-
-    msgCollector.on('collect', async msg => {
-        if (msg.content.trim().toLowerCase() === 'cancel') {
-            await selectInteraction.followUp({
-                embeds: [infoEmbed('Dibatalkan', 'Upload banner dibatalkan.')],
-                flags: MessageFlags.Ephemeral,
-            }).catch(() => {});
-            return;
-        }
-
-        const attachment = msg.attachments.find(
-            a => a.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp)(\?|$)/i.test(a.name || a.url),
-        );
-
-        if (!attachment) {
-            await replyUserError(selectInteraction, {
-                type: ErrorTypes.VALIDATION,
-                message: 'File gambar tidak ditemukan. Pastikan kamu mengirim attachment gambar (`.png`, `.jpg`, `.gif`, `.webp`).',
-            }).catch(() => {});
-            return;
-        }
-
-        guildConfig.ticketPanelBannerUrl = attachment.url;
-        await setGuildConfig(client, guildId, guildConfig);
-
-        const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
-
-        await selectInteraction.followUp({
-            embeds: [
-                successEmbed(
-                    '✅ Banner Image Updated',
-                    `Banner berhasil dipasang dari file **${attachment.name}**.${
-                        panelUpdated
-                            ? '\nPanel ticket live sudah ikut diperbarui.'
-                            : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'
-                    }`,
-                ).setImage(attachment.url),
-            ],
-            flags: MessageFlags.Ephemeral,
-        }).catch(() => {});
-
-        await refreshDashboard(rootInteraction, guildConfig, guildId, client);
-    });
-
-    msgCollector.on('end', (collected, reason) => {
-        if (reason === 'time' && collected.size === 0) {
-            replyUserError(selectInteraction, {
-                type: ErrorTypes.RATE_LIMIT,
-                message: 'Waktu habis (60 detik). Tidak ada gambar yang dikirim.',
-            }).catch(() => {});
-        }
-    });
 }
 
 async function handlePanelWeb(selectInteraction, rootInteraction, guildConfig, guildId, client) {
