@@ -14,7 +14,7 @@ import {
 import { getColor } from '../../config/bot.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 
-const PERM_OPTIONS_GROUP_1 = [
+const RAW_GROUP_1 = [
   { key: 'ViewChannel', label: 'View Channel', flag: PermissionsBitField.Flags.ViewChannel },
   { key: 'ManageChannels', label: 'Manage Channel', flag: PermissionsBitField.Flags.ManageChannels },
   { key: 'ManageRoles', label: 'Manage Permissions', flag: PermissionsBitField.Flags.ManageRoles },
@@ -32,7 +32,7 @@ const PERM_OPTIONS_GROUP_1 = [
   { key: 'MentionEveryone', label: 'Mention @everyone, @here, All Roles', flag: PermissionsBitField.Flags.MentionEveryone },
 ];
 
-const PERM_OPTIONS_GROUP_2 = [
+const RAW_GROUP_2 = [
   { key: 'ManageMessages', label: 'Manage Messages', flag: PermissionsBitField.Flags.ManageMessages },
   { key: 'PinMessages', label: 'Pin Messages', flag: PermissionsBitField.Flags.PinMessages },
   { key: 'BypassSlowmode', label: 'Bypass Slowmode', flag: PermissionsBitField.Flags.BypassSlowmode },
@@ -46,6 +46,20 @@ const PERM_OPTIONS_GROUP_2 = [
   { key: 'UseExternalApps', label: 'Use External Apps', flag: PermissionsBitField.Flags.UseExternalApps },
 ];
 
+function sanitizePermGroup(list) {
+  return list.filter((item) => {
+    if (item.flag === undefined || item.flag === null) return false;
+    try {
+      PermissionsBitField.resolve(item.flag);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+const PERM_OPTIONS_GROUP_1 = sanitizePermGroup(RAW_GROUP_1);
+const PERM_OPTIONS_GROUP_2 = sanitizePermGroup(RAW_GROUP_2);
 const ALL_PERM_OPTIONS = [...PERM_OPTIONS_GROUP_1, ...PERM_OPTIONS_GROUP_2];
 
 const STATE_META = {
@@ -61,6 +75,7 @@ function canManageChannelPerms(interaction) {
 }
 
 function getOverwriteState(channel, roleId, flag) {
+  if (!flag) return 'neutral';
   const overwrite = channel?.permissionOverwrites?.cache?.get(roleId);
   if (!overwrite) return 'neutral';
   if (overwrite.allow?.has?.(flag)) return 'allow';
@@ -69,11 +84,12 @@ function getOverwriteState(channel, roleId, flag) {
 }
 
 function getSelectedPerms(permKeys) {
-  const keys = Array.isArray(permKeys) && permKeys.length > 0 ? permKeys : ['ViewChannel'];
+  const fallback = ALL_PERM_OPTIONS[0] || { key: 'ViewChannel', label: 'View Channel', flag: PermissionsBitField.Flags.ViewChannel };
+  const keys = Array.isArray(permKeys) && permKeys.length > 0 ? permKeys : [fallback.key];
   const mapped = keys
     .map((key) => ALL_PERM_OPTIONS.find((p) => p.key === key))
     .filter(Boolean);
-  return mapped.length > 0 ? mapped : [ALL_PERM_OPTIONS[0]];
+  return mapped.length > 0 ? mapped : [fallback];
 }
 
 function buildEmbed(guild, state) {
@@ -175,7 +191,7 @@ function buildRows(guildId, state) {
         .setCustomId(`cperm_perm1_${guildId}`)
         .setPlaceholder('3A. Pilih permission (Channel, Thread, Embed, Emoji)...')
         .setMinValues(1)
-        .setMaxValues(PERM_OPTIONS_GROUP_1.length)
+        .setMaxValues(Math.max(1, PERM_OPTIONS_GROUP_1.length))
         .addOptions(
           PERM_OPTIONS_GROUP_1.map((p) => ({
             label: p.label,
@@ -189,7 +205,7 @@ function buildRows(guildId, state) {
         .setCustomId(`cperm_perm2_${guildId}`)
         .setPlaceholder('3B. Pilih permission (Messages, Polls, Threads, Apps)...')
         .setMinValues(1)
-        .setMaxValues(PERM_OPTIONS_GROUP_2.length)
+        .setMaxValues(Math.max(1, PERM_OPTIONS_GROUP_2.length))
         .addOptions(
           PERM_OPTIONS_GROUP_2.map((p) => ({
             label: p.label,
