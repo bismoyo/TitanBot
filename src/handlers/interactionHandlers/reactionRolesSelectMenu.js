@@ -57,7 +57,7 @@ async function readCooldownState(client, key) {
         if (ts <= 0) return null;
         return {
             lastSwitchAt: ts,
-            lockedRoleId: parsed.lockedRoleId || null,
+            lockedRoleId: parsed.lockedRoleId ? String(parsed.lockedRoleId) : null,
             lockedRoleName: parsed.lockedRoleName || null,
         };
     }
@@ -75,10 +75,10 @@ async function writeCooldownState(client, key, state) {
     if (!client?.db?.set) return;
     const payload = {
         lastSwitchAt: Number(state.lastSwitchAt) || Date.now(),
-        lockedRoleId: state.lockedRoleId || null,
+        lockedRoleId: state.lockedRoleId ? String(state.lockedRoleId) : null,
         lockedRoleName: state.lockedRoleName || null,
     };
-    await client.db.set(key, JSON.stringify(payload)).catch((err) => {
+    await client.db.set(key, payload).catch((err) => {
         logger.warn(`Failed to save cooldown state for key ${key}:`, err);
     });
 }
@@ -247,6 +247,10 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                     }
                 }
 
+                logger.info(
+                    `Reaction role switch blocked by cooldown for ${member.user.tag}: locked=${lockedRole?.id || 'none'}, selected=${selectedRoleIds.join(',') || 'none'}`
+                );
+
                 const noticeText = buildRoleCooldownMessage(currentNames, targetNames, unlockAtMs);
                 return interaction.editReply({
                     content: noticeText,
@@ -315,10 +319,11 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             }
         }
 
-        if (!cooldownState && (newlyAssignedRole || heldPanelRoles.length > 0)) {
+        // Simpan cooldown baru atau backfill lockedRoleId jika data cooldown lama belum punya lockedRoleId
+        if ((!cooldownState || !cooldownState.lockedRoleId) && (newlyAssignedRole || heldPanelRoles.length > 0)) {
             const primaryRole = newlyAssignedRole || heldPanelRoles[0];
             await writeCooldownState(client, cooldownKey, {
-                lastSwitchAt: Date.now(),
+                lastSwitchAt: cooldownState?.lastSwitchAt || Date.now(),
                 lockedRoleId: primaryRole?.id || null,
                 lockedRoleName: primaryRole?.name || null,
             });
