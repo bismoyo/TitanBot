@@ -6,29 +6,13 @@ import { getLevelingConfig, getXpForLevel, getUserLevelData, saveUserLevelData }
 import { Mutex } from '../../utils/mutex.js';
 import { wrapServiceBoundary } from '../../utils/errorHandler.js';
 
-// Ganti <:nama:id> di bawah ini sesuai custom emoji di server Discord kamu
-const CUSTOM_EMOJIS = {
-  levelUp: '<:levelup:123456789012345678>',
-  congrats: '<:congrats:123456789012345678>',
-  member: '<:member:123456789012345678>',
-  level: '<:level:123456789012345678>',
-  role: '<:role:123456789012345678>',
-  xpEarned: '<:xpearned:123456789012345678>',
-  currentXp: '<:currentxp:123456789012345678>',
-  xpSource: '<:xpsource:123456789012345678>',
-  chat: '<:chat:123456789012345678>',
-  progress: '<:progress:123456789012345678>',
-  barFill: '<:barfill:123456789012345678>',
-  barEmpty: '<:barempty:123456789012345678>',
-};
-
 function buildProgressBar(current, needed, length = 10) {
   const safeNeeded = Math.max(1, Number(needed) || 1);
   const ratio = Math.max(0, Math.min(1, (Number(current) || 0) / safeNeeded));
   const filled = Math.round(ratio * length);
   const empty = Math.max(0, length - filled);
   const percent = Math.floor(ratio * 100);
-  const bar = `${CUSTOM_EMOJIS.barFill.repeat(filled)}${CUSTOM_EMOJIS.barEmpty.repeat(empty)}`;
+  const bar = `${'░'.repeat(filled)}${'░'.repeat(empty)}`;
   return `${bar} **${percent}%**`;
 }
 
@@ -178,44 +162,44 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config, meta = 
     const embed = new EmbedBuilder()
       .setColor('#f1c40f')
       .setDescription(
-        `${CUSTOM_EMOJIS.levelUp} **LEVEL UP!**\n` +
+        `🎉 **LEVEL UP!**\n` +
         `${headlineLine}\n\n` +
-        `${CUSTOM_EMOJIS.congrats} **CONGRATULATIONS!**`,
+        `**CONGRATULATIONS!**`,
       )
       .setThumbnail(avatarUrl)
       .addFields(
         {
-          name: `${CUSTOM_EMOJIS.member} Member`,
+          name: '👤 Member',
           value: member.toString(),
           inline: true,
         },
         {
-          name: `${CUSTOM_EMOJIS.level} Level`,
+          name: '⭐ Level',
           value: `**${levelData.level}**`,
           inline: true,
         },
         {
-          name: `${CUSTOM_EMOJIS.role} Role`,
+          name: '🏆 Role',
           value: rewardRoleText,
           inline: true,
         },
         {
-          name: `${CUSTOM_EMOJIS.xpEarned} XP Earned`,
+          name: '✨ XP Earned',
           value: `+${xpEarned} XP`,
           inline: true,
         },
         {
-          name: `${CUSTOM_EMOJIS.currentXp} Current XP`,
+          name: '📊 Current XP',
           value: `**${levelData.xp} / ${xpNeeded} XP**`,
           inline: true,
         },
         {
-          name: `${CUSTOM_EMOJIS.xpSource} XP Source`,
-          value: `${CUSTOM_EMOJIS.chat} Chat`,
+          name: '💬 XP Source',
+          value: 'Chat',
           inline: true,
         },
         {
-          name: `${CUSTOM_EMOJIS.progress} Progress`,
+          name: '📈 Progress',
           value: buildProgressBar(levelData.xp, xpNeeded, 10),
           inline: false,
         },
