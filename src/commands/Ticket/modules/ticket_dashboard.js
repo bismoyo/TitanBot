@@ -17,7 +17,7 @@ import {
     EmbedBuilder,
 } from 'discord.js';
 import { InteractionHelper } from '../../../utils/interactionHelper.js';
-import { successEmbed, infoEmbed } from '../../../utils/embeds.js';
+import { successEmbed } from '../../../utils/embeds.js';
 import { logger } from '../../../utils/logger.js';
 import { TitanBotError, ErrorTypes, replyUserError } from '../../../utils/errorHandler.js';
 import { getGuildConfig, setGuildConfig } from '../../../services/config/guildConfig.js';
@@ -90,7 +90,7 @@ function buildButtonRow(guildConfig, guildId, disabled = false, panelStatus = nu
 }
 
 async function persistPanelMessageId(client, guildId, guildConfig, messageId) {
-    if (!messageId || guildConfig.ticketPanelMessageId === messageId) return;
+    if (!messageId) return;
     guildConfig.ticketPanelMessageId = messageId;
     if (client.db) {
         await setGuildConfig(client, guildId, guildConfig);
@@ -174,6 +174,40 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
     };
 }
 
+async function deleteExistingTicketPanel(client, guild, guildConfig, fallbackChannel = null) {
+    const channelId = guildConfig.ticketPanelChannelId;
+    if (!channelId) return;
+
+    const channel =
+        fallbackChannel ||
+        (await guild.channels.fetch(channelId).catch(() => null));
+    if (!channel || !channel.messages) return;
+
+    if (guildConfig.ticketPanelMessageId) {
+        const oldMsg = await channel.messages.fetch(guildConfig.ticketPanelMessageId).catch(() => null);
+        if (oldMsg) {
+            await oldMsg.delete().catch((err) => {
+                logger.warn('Failed deleting previous ticket panel message:', err.message);
+            });
+        }
+    }
+
+    const messages = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+    if (!messages) return;
+
+    const oldPanels = messages.filter(
+        (m) =>
+            m.author?.id === client?.user?.id &&
+            messageHasButtonCustomId(m, 'create_ticket'),
+    );
+
+    for (const oldPanel of oldPanels.values()) {
+        await oldPanel.delete().catch((err) => {
+            logger.warn('Failed deleting matching ticket panel message:', err.message);
+        });
+    }
+}
+
 async function repostTicketPanel(client, guild, guildConfig, guildId) {
     const channel = await guild.channels.fetch(guildConfig.ticketPanelChannelId).catch(() => null);
     if (!channel) {
@@ -183,6 +217,8 @@ async function repostTicketPanel(client, guild, guildConfig, guildId) {
             'The configured ticket panel channel no longer exists. Set a new panel channel from the dashboard.',
         );
     }
+
+    await deleteExistingTicketPanel(client, guild, guildConfig, channel);
 
     const sentPanel = await channel.send(buildTicketPanelPayload(guildConfig, guild, client));
 
@@ -268,6 +304,11 @@ function buildSelectMenu(guildId) {
         .setCustomId(`ticket_config_${guildId}`)
         .setPlaceholder('Select a setting to configure...')
         .addOptions(
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Repost Panel')
+                .setDescription('Delete old ticket panel and post a fresh panel')
+                .setValue('repost_panel')
+                .setEmoji('📌'),
             new StringSelectMenuOptionBuilder()
                 .setLabel('Edit Panel Message')
                 .setDescription('Change the message displayed on the ticket creation panel')
@@ -398,6 +439,9 @@ export default {
                 onSelect: async (selectInteraction) => {
                     const selectedOption = selectInteraction.values[0];
                     switch (selectedOption) {
+                        case 'repost_panel':
+                            await handleRepostPanel(selectInteraction, interaction, guildConfig, guildId, client);
+                            break;
                         case 'panel_message':
                             await handlePanelMessage(selectInteraction, interaction, guildConfig, guildId, client);
                             break;
@@ -1116,23 +1160,13 @@ async function handleCheckUser(selectInteraction, rootInteraction, guildConfig, 
 async function handleRepostPanel(btnInteraction, rootInteraction, guildConfig, guildId, client) {
     await btnInteraction.deferUpdate();
 
-    const panelStatus = await getTicketPanelStatus(client, rootInteraction.guild, guildConfig);
-    if (panelStatus.exists) {
-        await btnInteraction.followUp({
-            embeds: [infoEmbed('Panel Already Active', 'The ticket panel is already posted in the configured channel.')],
-            flags: MessageFlags.Ephemeral,
-        }).catch(() => {});
-        await refreshDashboard(rootInteraction, guildConfig, guildId, client);
-        return;
-    }
-
     const sentPanel = await repostTicketPanel(client, rootInteraction.guild, guildConfig, guildId);
 
     await btnInteraction.followUp({
         embeds: [
             successEmbed(
                 'Panel Reposted',
-                `A new ticket panel was posted in <#${guildConfig.ticketPanelChannelId}>.${sentPanel.url ? `\n[Open panel message](${sentPanel.url})` : ''}`,
+                `Old ticket panel removed and a new panel was posted in <#${guildConfig.ticketPanelChannelId}>.${sentPanel.url ? `\n[Open panel message](${sentPanel.url})` : ''}`,
             ),
         ],
         flags: MessageFlags.Ephemeral,
