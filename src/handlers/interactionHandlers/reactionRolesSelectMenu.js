@@ -6,6 +6,22 @@ import { getColor } from '../../config/bot.js';
 import { logEvent, EVENT_TYPES } from '../../services/loggingService.js';
 import { getReactionRoleMessage } from '../../services/reactionRoleService.js';
 
+const ROLE_SWITCH_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 jam
+const ACCRETIA_ROLE_NAME = 'accretia'; // Sesuaikan bila nama/ID role berbeda
+
+function getRoleCooldownKey(guildId, userId) {
+    return `rr_cooldown:${guildId}:${userId}`;
+}
+
+function formatRemainingDuration(remainingMs) {
+    const totalMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours > 0 && minutes > 0) return `${hours} jam ${minutes} menit`;
+    if (hours > 0) return `${hours} jam`;
+    return `${minutes} menit`;
+}
+
 export async function handleReactionRolesSelectMenu(interaction, client) {
     try {
         const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
@@ -20,12 +36,9 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             );
         }
 
-        logger.debug(`Reaction role select menu interaction by ${interaction.user.tag} on message ${interaction.message.id}`);
-
         const reactionRoleData = await getReactionRoleMessage(client, interaction.guildId, interaction.message.id);
 
         if (!reactionRoleData) {
-            logger.warn(`Reaction role data not found for message ${interaction.message.id} in guild ${interaction.guildId}`);
             return interaction.editReply({
                 embeds: [
                     new EmbedBuilder()
@@ -37,7 +50,6 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
 
         const member = interaction.member;
         const selectedRoleIds = interaction.values;
-
         const me = interaction.guild.members.me ?? await interaction.guild.members.fetchMe().catch(() => null);
 
         if (!me) {
@@ -59,24 +71,50 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         }
 
         const botRolePosition = me.roles.highest.position;
-
         const availableRoleIds = Array.isArray(reactionRoleData.roles)
             ? reactionRoleData.roles
             : (typeof reactionRoleData.roles === 'object' ? Object.values(reactionRoleData.roles) : []);
+
+        // Cek apakah member sedang memegang role Accretia dan mencoba melepas/menggantinya
+        const accretiaRole = interaction.guild.roles.cache.find(
+            r => availableRoleIds.includes(r.id) && r.name.toLowerCase() === ACCRETIA_ROLE_NAME
+        );
+
+        const memberHasAccretia = accretiaRole ? member.roles.cache.has(accretiaRole.id) : false;
+        const isLeavingOrSwitchingAccretia = memberHasAccretia && !selectedRoleIds.includes(accretiaRole.id);
+
+        if (isLeavingOrSwitchingAccretia) {
+            const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
+            const lastSwitchAt = Number(await client.db?.get(cooldownKey).catch(() => 0)) || 0;
+            const elapsed = Date.now() - lastSwitchAt;
+
+            if (lastSwitchAt > 0 && elapsed < ROLE_SWITCH_COOLDOWN_MS) {
+                const remainingMs = ROLE_SWITCH_COOLDOWN_MS - elapsed;
+                const unlockTimestamp = Math.floor((lastSwitchAt + ROLE_SWITCH_COOLDOWN_MS) / 1000);
+                return interaction.editReply({
+                    embeds: [
+                        new EmbedBuilder()
+                            .setTitle('⏳ Cooldown 24 Jam Aktif')
+                            .setDescription(
+                                `Kamu sudah memilih **${accretiaRole.name}** dan baru bisa mengganti role setelah **24 jam**.\n\n` +
+                                `• **Sisa waktu:** ${formatRemainingDuration(remainingMs)}\n` +
+                                `• **Bisa diganti:** <t:${unlockTimestamp}:R> (<t:${unlockTimestamp}:f>)`
+                            )
+                            .setColor(getColor('warning') || '#f1c40f')
+                    ]
+                });
+            }
+        }
 
         const addedRoles = [];
         const removedRoles = [];
         const skippedRoles = [];
 
         for (const roleId of selectedRoleIds) {
-            if (!availableRoleIds.includes(roleId)) {
-                logger.warn(`Role ${roleId} not in available roles for message ${interaction.message.id}`);
-                continue;
-            }
+            if (!availableRoleIds.includes(roleId)) continue;
 
             const role = interaction.guild.roles.cache.get(roleId);
             if (!role) {
-                logger.warn(`Role ${roleId} not found in guild ${interaction.guildId}`);
                 skippedRoles.push(roleId);
                 continue;
             }
@@ -92,14 +130,7 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                 'MentionEveryone'
             ]);
 
-            if (role.managed || roleHasDangerousPermissions) {
-                logger.warn(`Blocked self-assignment for protected role ${role.name} (${roleId})`);
-                skippedRoles.push(role.name);
-                continue;
-            }
-
-            if (role.position >= botRolePosition) {
-                logger.warn(`Cannot assign role ${role.name} (${roleId}), hierarchy issue`);
+            if (role.managed || roleHasDangerousPermissions || role.position >= botRolePosition) {
                 skippedRoles.push(role.name);
                 continue;
             }
@@ -108,7 +139,6 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                 try {
                     await member.roles.add(role);
                     addedRoles.push(role.name);
-                    logger.debug(`Added role ${role.name} to ${member.user.tag}`);
                 } catch (roleError) {
                     logger.error(`Failed to add role ${role.name} to ${member.user.tag}:`, roleError);
                     skippedRoles.push(role.name);
@@ -120,35 +150,33 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
             if (selectedRoleIds.includes(roleId)) continue;
 
             const role = interaction.guild.roles.cache.get(roleId);
-            if (!role) continue;
-
-            if (role.position >= botRolePosition) continue;
+            if (!role || role.position >= botRolePosition) continue;
 
             if (member.roles.cache.has(roleId)) {
                 try {
                     await member.roles.remove(role);
                     removedRoles.push(role.name);
-                    logger.debug(`Removed role ${role.name} from ${member.user.tag}`);
                 } catch (roleError) {
                     logger.error(`Failed to remove role ${role.name} from ${member.user.tag}:`, roleError);
                 }
             }
         }
 
-        let description = '🎭 **Roles updated successfully!**\n\n';
+        if (addedRoles.length > 0 || removedRoles.length > 0) {
+            const cooldownKey = getRoleCooldownKey(interaction.guildId, member.id);
+            await client.db?.set(cooldownKey, Date.now()).catch(() => {});
+        }
 
+        let description = '🎭 **Roles updated successfully!**\n\n';
         if (addedRoles.length > 0) {
             description += `✅ **Added:** ${addedRoles.map(name => `**${name}**`).join(', ')}\n`;
         }
-
         if (removedRoles.length > 0) {
             description += `❌ **Removed:** ${removedRoles.map(name => `**${name}**`).join(', ')}\n`;
         }
-
         if (addedRoles.length === 0 && removedRoles.length === 0) {
             description += 'No changes were made to your roles.';
         }
-
         if (skippedRoles.length > 0) {
             description += `\n⚠️ **Skipped:** ${skippedRoles.length} role${skippedRoles.length !== 1 ? 's' : ''} (permission issues)`;
         }
@@ -171,16 +199,8 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
                         userId: member.user.id,
                         channelId: interaction.channelId,
                         fields: [
-                            {
-                                name: '👤 Member',
-                                value: `${member.user.tag} (${member.user.id})`,
-                                inline: false
-                            },
-                            {
-                                name: '✅ Roles Added',
-                                value: addedRoles.join(', '),
-                                inline: false
-                            }
+                            { name: '👤 Member', value: `${member.user.tag} (${member.user.id})`, inline: false },
+                            { name: '✅ Roles Added', value: addedRoles.join(', '), inline: false }
                         ]
                     }
                 });
@@ -190,7 +210,6 @@ export async function handleReactionRolesSelectMenu(interaction, client) {
         }
 
         logger.info(`Reaction roles updated for ${member.user.tag}: +${addedRoles.length}, -${removedRoles.length}`);
-
     } catch (error) {
         await handleInteractionError(interaction, error, {
             type: 'select_menu',
