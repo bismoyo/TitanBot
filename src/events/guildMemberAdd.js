@@ -1,4 +1,13 @@
-import { Events, EmbedBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import {
+  Events,
+  EmbedBuilder,
+  PermissionFlagsBits,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ComponentType,
+  MessageFlags,
+} from 'discord.js';
 import { getColor, botConfig } from '../config/bot.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getWelcomeConfig } from '../utils/database.js';
@@ -7,6 +16,21 @@ import { EVENT_TYPES } from '../services/loggingService.js';
 import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inviteTrackerService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
+
+const WELCOME_SOCIAL_LINKS = {
+  welcome_link_website: {
+    title: 'Website',
+    url: 'https://website-kamu.com',
+  },
+  welcome_link_facebook: {
+    title: 'Facebook',
+    url: 'https://facebook.com/kamu',
+  },
+  welcome_link_instagram: {
+    title: 'Instagram',
+    url: 'https://instagram.com/kamu',
+  },
+};
 
 function getServerFooterIconUrl(guild, client) {
   return (
@@ -85,23 +109,42 @@ export default {
 
             const row = new ActionRowBuilder().addComponents(
               new ButtonBuilder()
+                .setCustomId('welcome_link_website')
                 .setLabel('Website')
-                .setURL('https://website-kamu.com')
-                .setStyle(ButtonStyle.Link),
+                .setEmoji('🌐')
+                .setStyle(ButtonStyle.Success),
               new ButtonBuilder()
+                .setCustomId('welcome_link_facebook')
                 .setLabel('Facebook')
-                .setURL('https://facebook.com/kamu')
-                .setStyle(ButtonStyle.Link),
+                .setEmoji('📘')
+                .setStyle(ButtonStyle.Primary),
               new ButtonBuilder()
+                .setCustomId('welcome_link_instagram')
                 .setLabel('Instagram')
-                .setURL('https://instagram.com/kamu')
-                .setStyle(ButtonStyle.Link),
+                .setEmoji('📸')
+                .setStyle(ButtonStyle.Danger),
             );
 
-            await channel.send({
+            const sentWelcome = await channel.send({
               content: messageContent,
               embeds: [embed],
               components: [row],
+            });
+
+            const collector = sentWelcome.createMessageComponentCollector({
+              componentType: ComponentType.Button,
+              filter: (btn) => Object.prototype.hasOwnProperty.call(WELCOME_SOCIAL_LINKS, btn.customId),
+              time: 86_400_000,
+            });
+
+            collector.on('collect', async (btnInteraction) => {
+              const target = WELCOME_SOCIAL_LINKS[btnInteraction.customId];
+              if (!target) return;
+
+              await btnInteraction.reply({
+                content: `🔗 **${target.title}:** ${target.url}`,
+                flags: MessageFlags.Ephemeral,
+              }).catch(() => {});
             });
           }
         }
