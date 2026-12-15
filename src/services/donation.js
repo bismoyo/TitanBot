@@ -162,30 +162,6 @@ export async function createDonationTicket(guild, member, categoryId, reason = '
 
     await saveDonationTicketData(guild.id, channel.id, ticketData);
 
-    const embed = createEmbed({
-      title: `Donation #${ticketNumber}`,
-      description: `${member.toString()}, thanks for creating a donation ticket!\n\n**Details:** ${reason}`,
-      color: '#57F287',
-      fields: [
-        { name: 'Status', value: '🟢 Open', inline: true },
-        { name: 'Claimed By', value: 'Not claimed', inline: true },
-        { name: 'Created', value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true },
-      ],
-    });
-
-    const row = buildDonationControlRow();
-
-    const staffMention = config.donationStaffRoleId ? ` <@&${config.donationStaffRoleId}>` : '';
-    const messageContent = `${member.toString()}${staffMention}`;
-
-    const ticketMessage = await channel.send({
-      content: messageContent,
-      embeds: [embed],
-      components: [row]
-    });
-
-    await ticketMessage.pin().catch(() => {});
-
     await logDonationEvent({
       client: guild.client,
       guildId: guild.id,
