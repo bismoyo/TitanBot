@@ -16,20 +16,18 @@ import {
 import { successEmbed, errorEmbed, infoEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import {
+    DONATION_DASH_DEFAULTS,
+    getDonationConfigKey,
+    getDonationConfig,
+    handleDonationDashboardButton,
+} from './modules/donation_dashboard.js';
 
 // ============================================================================
-// PUSAT KONFIGURASI CEPAT (SILAKAN EDIT BAGIAN INI SESUAI KEBUTUHAN)
+// DAFTAR KATEGORI & PAKET DONASI (EDIT DI SINI JIKA INGIN UBAH PAKET)
 // ============================================================================
-const DONATION_CONFIG = {
-    panelTitle: '👑 DONATION CENTER',
-    panelSubtitle: 'Dukungan Resmi & Paket Donasi Komunitas',
-    panelColor: '#2b2d31',
-    accentColor: '#6d5dfc',
+const DONATION_PACKAGES = {
     invoiceColor: '#e67e22',
-    defaultBannerUrl: '', // Isi URL https://... jika ingin banner default
-    defaultQrisUrl: '',   // Isi URL https://... jika ingin QRIS default
-    invoiceDurationMinutes: 15,
-
     categories: [
         {
             label: 'Paket Donasi Server',
@@ -50,7 +48,6 @@ const DONATION_CONFIG = {
             emoji: '🎟️',
         },
     ],
-
     tiersByCategory: {
         cat_server_pack: [
             {
@@ -119,7 +116,6 @@ const DONATION_CONFIG = {
             },
         ],
     },
-
     termsLines: [
         '1. Pastikan Nickname/IGN, ID akun, dan catatan yang diisi pada formulir sudah benar.',
         '2. Harap menyetujui Syarat & Ketentuan sebelum melanjutkan pengisian formulir dan konfirmasi.',
@@ -133,11 +129,11 @@ const DONATION_CONFIG = {
 // ============================================================================
 
 function findTierByValue(tierValue) {
-    for (const group of Object.values(DONATION_CONFIG.tiersByCategory)) {
+    for (const group of Object.values(DONATION_PACKAGES.tiersByCategory)) {
         const found = group.find(item => item.value === tierValue);
         if (found) return found;
     }
-    return DONATION_CONFIG.tiersByCategory.cat_server_pack[0];
+    return DONATION_PACKAGES.tiersByCategory.cat_server_pack[0];
 }
 
 function sanitizeChannelSlug(name) {
@@ -153,23 +149,22 @@ function getTicketStateKey(channelId) {
     return `donation_ticket_state:${channelId}`;
 }
 
-function buildPublicPanelPayload(guild, bannerUrl = null) {
-    const resolvedBanner = bannerUrl || DONATION_CONFIG.defaultBannerUrl || null;
+function buildPublicPanelPayload(guild, cfg) {
     const embed = new EmbedBuilder()
-        .setTitle(DONATION_CONFIG.panelTitle)
+        .setTitle(cfg.panelTitle || DONATION_DASH_DEFAULTS.panelTitle)
         .setDescription(
-            `**${DONATION_CONFIG.panelSubtitle}**\n\n` +
+            `**${cfg.panelSubtitle || DONATION_DASH_DEFAULTS.panelSubtitle}**\n\n` +
             '🇮🇩 Pilih bahasa untuk membuka menu donasi.\n' +
             '🇬🇧 Choose your language to open the donation menu.'
         )
-        .setColor(DONATION_CONFIG.panelColor)
+        .setColor(cfg.panelColor || DONATION_DASH_DEFAULTS.panelColor)
         .setFooter({
             text: `${guild.name} • Donation Tickets`,
             iconURL: guild.iconURL({ extension: 'png', size: 128 }) || undefined,
         });
 
-    if (resolvedBanner && /^https?:\/\//i.test(resolvedBanner)) {
-        embed.setImage(resolvedBanner);
+    if (cfg.bannerUrl && /^https?:\/\//i.test(cfg.bannerUrl)) {
+        embed.setImage(cfg.bannerUrl);
     }
 
     const row = new ActionRowBuilder().addComponents(
@@ -190,7 +185,7 @@ function buildPublicPanelPayload(guild, bannerUrl = null) {
 
 function buildInteractiveSelectorPayload(guild, lang = 'id', selectedCategory = 'cat_server_pack', selectedTier = null) {
     const isEn = lang === 'en';
-    const tiers = DONATION_CONFIG.tiersByCategory[selectedCategory] || DONATION_CONFIG.tiersByCategory.cat_server_pack;
+    const tiers = DONATION_PACKAGES.tiersByCategory[selectedCategory] || DONATION_PACKAGES.tiersByCategory.cat_server_pack;
 
     const embed = new EmbedBuilder()
         .setTitle('DONATION TICKETS')
@@ -199,7 +194,7 @@ function buildInteractiveSelectorPayload(guild, lang = 'id', selectedCategory = 
                 ? 'Select a category or donation package to open a private ticket. Details, terms, and donation form are shown inside the ticket.\n\n**Page 1/1**'
                 : 'Pilih paket atau kategori untuk membuka tiket privat. Detail, syarat, dan formulir donasi ditampilkan di dalam tiket.\n\n**Halaman 1/1**'
         )
-        .setColor(DONATION_CONFIG.accentColor)
+        .setColor(DONATION_DASH_DEFAULTS.accentColor)
         .setThumbnail(guild.iconURL({ extension: 'png', size: 256 }) || null)
         .setFooter({ text: `${guild.name} • Private Donation Ticket` });
 
@@ -207,7 +202,7 @@ function buildInteractiveSelectorPayload(guild, lang = 'id', selectedCategory = 
         .setCustomId(`donticket_cat_${guild.id}_${lang}`)
         .setPlaceholder(isEn ? '📂 Choose Category' : '📂 Pilih Kategori')
         .addOptions(
-            DONATION_CONFIG.categories.map(c => ({
+            DONATION_PACKAGES.categories.map(c => ({
                 label: c.label,
                 value: c.value,
                 description: c.description,
@@ -252,11 +247,11 @@ function buildInteractiveSelectorPayload(guild, lang = 'id', selectedCategory = 
 
 function buildTicketMainEmbed(guild, state) {
     const tier = findTierByValue(state.tierValue);
-    const categoryMeta = DONATION_CONFIG.categories.find(c => c.value === state.categoryValue) || DONATION_CONFIG.categories[0];
+    const categoryMeta = DONATION_PACKAGES.categories.find(c => c.value === state.categoryValue) || DONATION_PACKAGES.categories[0];
 
     return new EmbedBuilder()
         .setTitle(tier.label)
-        .setColor(DONATION_CONFIG.accentColor)
+        .setColor(DONATION_DASH_DEFAULTS.accentColor)
         .setThumbnail(guild.iconURL({ extension: 'png', size: 256 }) || null)
         .addFields(
             { name: 'Kategori', value: categoryMeta.label.toUpperCase(), inline: false },
@@ -315,10 +310,10 @@ function buildTicketMainButtons(state) {
 function buildTermsEmbed() {
     return new EmbedBuilder()
         .setTitle('Syarat & Ketentuan')
-        .setColor(DONATION_CONFIG.accentColor)
+        .setColor(DONATION_DASH_DEFAULTS.accentColor)
         .addFields({
             name: '📜 SYARAT & KETENTUAN — DONASI',
-            value: DONATION_CONFIG.termsLines.join('\n'),
+            value: DONATION_PACKAGES.termsLines.join('\n'),
             inline: false,
         });
 }
@@ -337,17 +332,16 @@ function buildFormSummaryEmbed(userTag, state) {
         .setFooter({ text: `Donation form • ${state.ticketUuid}` });
 }
 
-function buildInvoiceEmbed(userTag, state, qrisUrl = null) {
+function buildInvoiceEmbed(userTag, state, cfg) {
     const tier = findTierByValue(state.tierValue);
     const totalLabel = state.customAmountText || tier.priceText;
-    const resolvedQris = qrisUrl || DONATION_CONFIG.defaultQrisUrl || null;
     const expireTime = new Date(
-        Date.now() + (DONATION_CONFIG.invoiceDurationMinutes || 15) * 60 * 1000
+        Date.now() + (Number(cfg.invoiceDurationMinutes) || 15) * 60 * 1000
     ).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
 
     const embed = new EmbedBuilder()
         .setTitle('🟠 Menunggu pembayaran')
-        .setColor(DONATION_CONFIG.invoiceColor)
+        .setColor(DONATION_PACKAGES.invoiceColor)
         .addFields(
             { name: 'Order ID', value: `DN-${state.ticketUuid}`, inline: false },
             { name: 'Donatur', value: userTag, inline: false },
@@ -366,8 +360,8 @@ function buildInvoiceEmbed(userTag, state, qrisUrl = null) {
             },
         );
 
-    if (resolvedQris && /^https?:\/\//i.test(resolvedQris)) {
-        embed.setImage(resolvedQris);
+    if (cfg.qrisUrl && /^https?:\/\//i.test(cfg.qrisUrl)) {
+        embed.setImage(cfg.qrisUrl);
     }
 
     return embed;
@@ -406,38 +400,13 @@ function buildInvoiceButtons(ticketId) {
 export default {
     data: new SlashCommandBuilder()
         .setName('donationticket')
-        .setDescription('Kirim & atur panel Donation Ticket interaktif')
+        .setDescription('Kirim panel Donation Ticket interaktif ke channel')
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addChannelOption(option =>
             option
                 .setName('channel')
-                .setDescription('Channel tempat panel Donation Ticket dikirim (default: channel ini)')
+                .setDescription('Channel tujuan pengiriman panel (default: channel ini)')
                 .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
-                .setRequired(false)
-        )
-        .addChannelOption(option =>
-            option
-                .setName('kategori_tiket')
-                .setDescription('Kategori channel Discord tempat tiket donasi privat dibuat')
-                .addChannelTypes(ChannelType.GuildCategory)
-                .setRequired(false)
-        )
-        .addRoleOption(option =>
-            option
-                .setName('staff_role')
-                .setDescription('Role staff/admin yang diizinkan melihat & memproses tiket donasi')
-                .setRequired(false)
-        )
-        .addStringOption(option =>
-            option
-                .setName('banner_url')
-                .setDescription('URL gambar banner untuk panel utama (kosongkan untuk pakai config/lama)')
-                .setRequired(false)
-        )
-        .addStringOption(option =>
-            option
-                .setName('qris_url')
-                .setDescription('URL gambar QRIS untuk kartu pembayaran tiket (kosongkan untuk pakai config/lama)')
                 .setRequired(false)
         ),
 
@@ -453,46 +422,21 @@ export default {
 
         const guild = interaction.guild;
         const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
-        const ticketCategory = interaction.options.getChannel('kategori_tiket');
-        const staffRole = interaction.options.getRole('staff_role');
-        const bannerUrl = interaction.options.getString('banner_url');
-        const qrisUrl = interaction.options.getString('qris_url');
-
         const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+
         if (!me?.permissions.has(PermissionFlagsBits.ManageChannels)) {
             return InteractionHelper.safeEditReply(interaction, {
-                embeds: [
-                    errorEmbed(
-                        'Izin Kurang',
-                        'Bot membutuhkan izin **Manage Channels** di server untuk membuat channel tiket donasi privat.'
-                    ),
-                ],
+                embeds: [errorEmbed('Izin Kurang', 'Bot membutuhkan izin **Manage Channels** untuk membuat channel tiket privat.')],
             });
         }
 
-        const dbKey = `donation_ticket_cfg:${guild.id}`;
-        const existingCfg = (await interaction.client.db?.get?.(dbKey).catch(() => null)) || {};
-        const nextCfg = {
-            staffRoleId: staffRole?.id ?? existingCfg.staffRoleId ?? null,
-            ticketCategoryId: ticketCategory?.id ?? existingCfg.ticketCategoryId ?? null,
-            bannerUrl: bannerUrl ?? existingCfg.bannerUrl ?? null,
-            qrisUrl: qrisUrl ?? existingCfg.qrisUrl ?? null,
-        };
-        await interaction.client.db?.set?.(dbKey, nextCfg).catch(() => {});
+        const cfg = await getDonationConfig(interaction.client, guild.id);
+        const nextCfg = { ...cfg, panelChannelId: targetChannel.id };
+        await interaction.client.db?.set?.(getDonationConfigKey(guild.id), nextCfg).catch(() => {});
 
-        await targetChannel.send(buildPublicPanelPayload(guild, nextCfg.bannerUrl));
-
+        await targetChannel.send(buildPublicPanelPayload(guild, nextCfg));
         return InteractionHelper.safeEditReply(interaction, {
-            embeds: [
-                successEmbed(
-                    'Panel Donation Ticket Terkirim',
-                    `Panel utama telah dikirim ke ${targetChannel}.\n` +
-                    `• **Kategori Tiket:** ${nextCfg.ticketCategoryId ? `<#${nextCfg.ticketCategoryId}>` : 'Otomatis di root server'}\n` +
-                    `• **Staff Role:** ${nextCfg.staffRoleId ? `<@&${nextCfg.staffRoleId}>` : 'Tidak diatur'}\n` +
-                    `• **Banner URL:** ${nextCfg.bannerUrl ? 'Tersimpan' : 'Default'}\n` +
-                    `• **QRIS URL:** ${nextCfg.qrisUrl ? 'Tersimpan' : 'Default'}`
-                ),
-            ],
+            embeds: [successEmbed('Panel Terkirim', `Panel Donation Ticket dikirim ke ${targetChannel}.`)],
         });
     },
 
@@ -500,8 +444,13 @@ export default {
         if (!interaction.inGuild() || !interaction.guild) return false;
         const guild = interaction.guild;
         const client = interaction.client;
-        const dbKey = `donation_ticket_cfg:${guild.id}`;
-        const cfg = (await client.db?.get?.(dbKey).catch(() => null)) || {};
+
+        if (interaction.isButton()) {
+            const handledDash = await handleDonationDashboardButton(interaction, client);
+            if (handledDash) return true;
+        }
+
+        const cfg = await getDonationConfig(client, guild.id);
 
         if (interaction.isButton()) {
             const id = interaction.customId;
@@ -611,7 +560,6 @@ export default {
                 }).catch(() => null);
 
                 if (!submitted) return true;
-
                 try {
                     await submitted.deferReply({ flags: MessageFlags.Ephemeral });
                 } catch (err) {
@@ -639,12 +587,7 @@ export default {
                 }
 
                 await submitted.editReply({
-                    embeds: [
-                        successEmbed(
-                            'Formulir Tersimpan',
-                            'Formulir disimpan. Periksa data pada tiket lalu tekan **Konfirmasi Donasi**.'
-                        ),
-                    ],
+                    embeds: [successEmbed('Formulir Tersimpan', 'Formulir disimpan. Periksa data lalu tekan **Konfirmasi Donasi**.')],
                 });
                 return true;
             }
@@ -655,12 +598,7 @@ export default {
 
                 if (!state.ign || !state.method) {
                     await interaction.reply({
-                        embeds: [
-                            errorEmbed(
-                                'Formulir Belum Lengkap',
-                                'Silakan tekan **Isi Formulir Donasi** terlebih dahulu sebelum menekan **Konfirmasi Donasi**.'
-                            ),
-                        ],
+                        embeds: [errorEmbed('Formulir Belum Lengkap', 'Isi **Formulir Donasi** terlebih dahulu sebelum konfirmasi.')],
                         flags: MessageFlags.Ephemeral,
                     });
                     return true;
@@ -671,12 +609,12 @@ export default {
                 await client.db?.set?.(stateKey, state).catch(() => {});
 
                 await interaction.channel?.send?.({
-                    embeds: [buildInvoiceEmbed(`${interaction.user}`, state, cfg.qrisUrl)],
+                    embeds: [buildInvoiceEmbed(`${interaction.user}`, state, cfg)],
                     components: buildInvoiceButtons(state.ticketId || interaction.channelId),
                 });
 
                 await interaction.reply({
-                    embeds: [successEmbed('Invoice Dibuat', 'Kartu **Menunggu pembayaran** telah ditampilkan di tiket.')],
+                    embeds: [successEmbed('Invoice Dibuat', 'Kartu **Menunggu pembayaran** telah ditampilkan.')],
                     flags: MessageFlags.Ephemeral,
                 });
                 return true;
@@ -686,13 +624,7 @@ export default {
                 const stateKey = getTicketStateKey(interaction.channelId);
                 const state = (await client.db?.get?.(stateKey).catch(() => null)) || {};
                 await interaction.reply({
-                    embeds: [
-                        infoEmbed(
-                            'Status Pembayaran',
-                            `Status saat ini: **${state.paymentStatus || 'PENDING'}**.\n` +
-                            'Jika sudah transfer, pastikan bukti pembayaran sudah dikirim di tiket dan tunggu konfirmasi admin.'
-                        ),
-                    ],
+                    embeds: [infoEmbed('Status Pembayaran', `Status saat ini: **${state.paymentStatus || 'PENDING'}**.`)],
                     flags: MessageFlags.Ephemeral,
                 });
                 return true;
@@ -718,7 +650,7 @@ export default {
 
                 if (!isStaff) {
                     await interaction.reply({
-                        embeds: [errorEmbed('Khusus Admin/Staff', 'Hanya admin/staff yang dapat mengubah status proses tiket.')],
+                        embeds: [errorEmbed('Khusus Admin/Staff', 'Hanya admin/staff yang dapat mengubah status tiket.')],
                         flags: MessageFlags.Ephemeral,
                     });
                     return true;
@@ -742,10 +674,7 @@ export default {
                     ],
                 });
 
-                await interaction.reply({
-                    content: `Status diperbarui: **${state.paymentStatus}**.`,
-                    flags: MessageFlags.Ephemeral,
-                });
+                await interaction.reply({ content: `Status: **${state.paymentStatus}**.`, flags: MessageFlags.Ephemeral });
                 return true;
             }
 
@@ -756,9 +685,7 @@ export default {
                     embeds: [
                         infoEmbed(
                             'Status Tiket',
-                            `• **Status Tiket:** ${state.status || 'OPEN'}\n` +
-                            `• **Status Pembayaran:** ${state.paymentStatus || 'PENDING'}\n` +
-                            `• **Formulir:** ${state.ign ? 'Sudah diisi' : 'Belum diisi'}`
+                            `• **Status:** ${state.status || 'OPEN'}\n• **Pembayaran:** ${state.paymentStatus || 'PENDING'}\n• **Formulir:** ${state.ign ? 'Sudah diisi' : 'Belum diisi'}`
                         ),
                     ],
                     flags: MessageFlags.Ephemeral,
@@ -782,9 +709,7 @@ export default {
                     return true;
                 }
 
-                await interaction.reply({
-                    embeds: [infoEmbed('Menutup Tiket', 'Tiket donasi akan dihapus dalam 3 detik...')],
-                });
+                await interaction.reply({ embeds: [infoEmbed('Menutup Tiket', 'Tiket akan dihapus dalam 3 detik...')] });
                 setTimeout(() => {
                     interaction.channel?.delete?.(`Closed by ${interaction.user.tag}`).catch(() => {});
                 }, 3000);
@@ -816,10 +741,7 @@ export default {
                 const channelName = `donasi-${sanitizeChannelSlug(interaction.user.username)}-${code.toLowerCase()}`;
 
                 const permissionOverwrites = [
-                    {
-                        id: guild.roles.everyone.id,
-                        deny: [PermissionFlagsBits.ViewChannel],
-                    },
+                    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
                     {
                         id: interaction.user.id,
                         allow: [
@@ -873,7 +795,6 @@ export default {
                 }
 
                 const ticketChannel = await guild.channels.create(createOptions);
-
                 const state = {
                     ticketId: ticketChannel.id,
                     ticketUuid,
@@ -892,7 +813,7 @@ export default {
                 });
 
                 const welcomeGuide = new EmbedBuilder()
-                    .setColor(DONATION_CONFIG.accentColor)
+                    .setColor(DONATION_DASH_DEFAULTS.accentColor)
                     .setDescription(
                         `${interaction.user}\n` +
                         'Selamat datang! Sebelum donasi Anda diproses:\n' +
@@ -912,25 +833,15 @@ export default {
                         .setStyle(ButtonStyle.Primary),
                 );
 
-                const staffPing = cfg.staffRoleId && /^\d{15,22}$/.test(cfg.staffRoleId)
-                    ? ` <@&${cfg.staffRoleId}>`
-                    : '';
-
-                await ticketChannel.send({
-                    content: staffPing || undefined,
-                    embeds: [welcomeGuide],
-                    components: [guideRow],
-                });
+                const staffPing = cfg.staffRoleId && /^\d{15,22}$/.test(cfg.staffRoleId) ? ` <@&${cfg.staffRoleId}>` : '';
+                await ticketChannel.send({ content: staffPing || undefined, embeds: [welcomeGuide], components: [guideRow] });
 
                 logger.info(`Created donation ticket ${ticketChannel.id} (${tier.value}) for ${interaction.user.tag}`);
-
                 await interaction.editReply({
                     embeds: [
                         successEmbed(
                             lang === 'en' ? 'Donation Ticket Opened' : 'Tiket Donasi Dibuka',
-                            lang === 'en'
-                                ? `Private donation ticket created: ${ticketChannel}`
-                                : `Tiket donasi privat berhasil dibuat: ${ticketChannel}`
+                            lang === 'en' ? `Private donation ticket created: ${ticketChannel}` : `Tiket donasi privat berhasil dibuat: ${ticketChannel}`
                         ),
                     ],
                 });
