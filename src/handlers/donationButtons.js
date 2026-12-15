@@ -304,7 +304,7 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
     description: [
       `**Order ID / Trx ID:** \`${orderId}\``,
       '',
-      '**Buyer**',
+      '**Hello**',
       `${interaction.user} (\`${ign}\`)`,
       '',
       '**Produk / Paket**',
@@ -712,7 +712,7 @@ const donationFormModalHandler = {
 
       const cardEmbed = applyServerBranding(createEmbed({
         title: 'Order Form Received',
-        description: `Buyer ${interaction.user}\nPlease click **QRIS** or **PayPal** below to choose your payment method, then press **Confirm Donation**.`,
+        description: `Hello ${interaction.user}\nPlease click **QRIS** or **PayPal** below to choose your payment method, then press **Confirm Donation**.`,
         color: '#57F287',
         fields: [
           { name: 'In-Game Name / ID', value: ign, inline: true },
@@ -913,7 +913,7 @@ const donationCheckPaymentHandler = {
         const paidEmbed = applyServerBranding(
           createEmbed({
             title: 'Pembayaran Diterima — Menunggu Diproses Staff',
-            description: `${oldEmbed.description || `Buyer ${interaction.user}`}\n\nPembayaran QRIS telah terverifikasi. Tiket dibiarkan terbuka; staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
+            description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nPembayaran QRIS telah terverifikasi. Tiket dibiarkan terbuka; staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
             color: '#57F287',
             fields: updatedFields,
           }),
@@ -1079,7 +1079,7 @@ const donationOrderCompleteHandler = {
       await interaction.editReply({
         embeds: [
           applyServerBranding(
-            successEmbed('Donasi Selesai & Ditutup', 'Tiket ditutup otomatis, DM penutupan & rating terkirim, dan tombol **View Transcript** telah dikirim ke buyer.'),
+            successEmbed('Donasi Selesai & Ditutup', 'Tiket ditutup otomatis, DM penutupan & rating terkirim, dan tombol **View Transcript** telah dikirim ke user.'),
             interaction.guild,
             '#57F287'
           ),
@@ -1143,13 +1143,13 @@ const donationCancelInvoiceHandler = {
       if (oldEmbed) {
         const updatedFields = oldEmbed.fields.map((f) =>
           f.name === 'Pembayaran'
-            ? { name: 'Pembayaran', value: 'CANCELLED - Dibatalkan oleh buyer', inline: false }
+            ? { name: 'Pembayaran', value: 'CANCELLED - Dibatalkan oleh user', inline: false }
             : f
         );
 
         const cancelledEmbed = applyServerBranding(createEmbed({
           title: 'Invoice dibatalkan',
-          description: `${oldEmbed.description || `Buyer ${interaction.user}`}\n\nInvoice dibatalkan oleh ${interaction.user}. Channel tiket akan dihapus dalam 3 detik.`,
+          description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nInvoice dibatalkan oleh ${interaction.user}. Channel tiket akan dihapus dalam 3 detik.`,
           color: '#ED4245',
           fields: updatedFields,
         }), interaction.guild, '#ED4245');
@@ -1201,7 +1201,7 @@ const donationConfirmOrderHandler = {
 
         const confirmedEmbed = applyServerBranding(createEmbed({
           title: 'Konfirmasi pembayaran dikirim',
-          description: `${oldEmbed.description || `Buyer ${interaction.user}`}\n\nPembayaran dikonfirmasi. Staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
+          description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nPembayaran dikonfirmasi. Staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
           color: '#57F287',
           fields: updatedFields,
         }), interaction.guild, '#57F287');
