@@ -16,8 +16,9 @@ import { InteractionHelper } from '../utils/interactionHelper.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
 import { replyUserError, ErrorTypes, handleInteractionError, createError } from '../utils/errorHandler.js';
 import { getDonationPermissionContext } from '../utils/ticket/donationPermissions.js';
+import { getDonationTicketData, saveDonationTicketData } from '../utils/database.js';
+import { generatePayoraQris, getPayoraQrisStatus, isPayoraPaidStatus } from '../services/payoraService.js';
 
-const QRIS_IMAGE_URL = ''; // Isi dengan URL https://... gambar QRIS kamu jika ingin tampil di invoice
 const PAYPAL_TARGET = 'admin@domain-kamu.com'; // Ganti dengan email atau @paypal.me resmi kamu
 
 const agreedDonationMessages = new Set();
@@ -65,29 +66,69 @@ function extractFieldValue(embed, fieldName, fallback = '-') {
   return found?.value || fallback;
 }
 
-function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey }) {
+function extractPayoraVisuals(payoraData = {}) {
+  const qrUrl =
+    payoraData?.qr_url ||
+    payoraData?.qris_url ||
+    payoraData?.qr_image ||
+    payoraData?.image_url ||
+    payoraData?.qr ||
+    null;
+
+  const checkoutUrl =
+    payoraData?.checkout_url ||
+    payoraData?.payment_url ||
+    payoraData?.url ||
+    null;
+
+  const transactionId =
+    payoraData?.transaction_id ||
+    payoraData?.trx_id ||
+    payoraData?.id ||
+    payoraData?.reference_id ||
+    null;
+
+  const apiTotal = parseAmountNumber(payoraData?.total_amount ?? payoraData?.amount ?? payoraData?.total);
+
+  return { qrUrl, checkoutUrl, transactionId, apiTotal };
+}
+
+function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData = null }) {
   const isQris = methodKey === 'qris';
   const paymentLabel = isQris ? 'QRIS' : 'PayPal';
-  const orderId = `AZ-${interaction.channelId.slice(-6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+  const payoraInfo = isQris && payoraData ? extractPayoraVisuals(payoraData) : {};
+  const orderId = payoraInfo.transactionId
+    ? String(payoraInfo.transactionId)
+    : `AZ-${interaction.channelId.slice(-6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
 
   const ign = extractFieldValue(oldEmbed, 'In-Game Name / ID');
   const packageText = extractFieldValue(oldEmbed, 'Package / Total');
   const notes = extractFieldValue(oldEmbed, 'Notes');
 
   const baseAmount = parseAmountNumber(packageText);
-  const uniqueCode = isQris ? Math.floor(100 + Math.random() * 899) : 0;
   const adminFee = 0;
 
-  const totalTagihanText = baseAmount !== null
-    ? (isQris ? formatIdr(baseAmount + adminFee + uniqueCode) : formatIdr(baseAmount + adminFee))
-    : `${packageText}${isQris ? ` + kode unik ${formatIdr(uniqueCode)}` : ''}`;
+  let totalTagihanText = packageText;
+  if (isQris && payoraInfo.apiTotal) {
+    totalTagihanText = formatIdr(payoraInfo.apiTotal);
+  } else if (baseAmount !== null) {
+    totalTagihanText = formatIdr(baseAmount + adminFee);
+  }
 
   const expiresAtUnix = Math.floor((Date.now() + 15 * 60 * 1000) / 1000);
+
+  const instructionText = isQris
+    ? [
+        'Scan QRIS di bawah dan bayar sesuai **Total tagihan**.',
+        payoraInfo.checkoutUrl ? `Link pembayaran: ${payoraInfo.checkoutUrl}` : null,
+        'Setelah membayar, klik **Cek Pembayaran** untuk verifikasi otomatis lewat PayOra atau **Confirm Donation**.',
+      ].filter(Boolean).join('\n')
+    : `Kirim pembayaran ke PayPal **\`${PAYPAL_TARGET}\`** sesuai nominal **${packageText}** dengan catatan Order ID \`${orderId}\`, lalu klik **Confirm Donation**.`;
 
   const invoiceEmbed = applyServerBranding(createEmbed({
     title: 'Menunggu pembayaran',
     description: [
-      `**Order ID:** \`${orderId}\``,
+      `**Order ID / Trx ID:** \`${orderId}\``,
       '',
       '**Donor**',
       `${interaction.user} (\`${ign}\`)`,
@@ -99,26 +140,23 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey }) {
     fields: [
       { name: 'Metode pembayaran', value: paymentLabel, inline: true },
       { name: 'Biaya pembayaran', value: formatIdr(adminFee), inline: true },
-      { name: 'Kode unik pembayaran', value: isQris ? formatIdr(uniqueCode) : '-', inline: true },
-      { name: 'Total tagihan', value: `**${totalTagihanText}**`, inline: false },
+      { name: 'Total tagihan', value: `**${totalTagihanText}**`, inline: true },
       { name: `${paymentLabel} berlaku sampai`, value: `<t:${expiresAtUnix}:F>`, inline: false },
       {
         name: 'Pembayaran',
-        value: isQris ? 'QRIS Manual - PENDING' : 'PayPal - PENDING',
+        value: isQris ? 'PayOra QRIS - PENDING' : 'PayPal - PENDING',
         inline: false,
       },
       {
         name: 'Petunjuk pembayaran',
-        value: isQris
-          ? 'Scan QRIS di bawah dan bayar sesuai **Total tagihan** (termasuk kode unik). Setelah transfer, klik **Confirm Donation** dan lampirkan bukti bayar.'
-          : `Kirim pembayaran ke PayPal **\`${PAYPAL_TARGET}\`** sesuai nominal **${packageText}** dengan catatan Order ID \`${orderId}\`, lalu klik **Confirm Donation**.`,
+        value: instructionText,
         inline: false,
       },
     ],
   }), interaction.guild, '#FEE75C');
 
-  if (isQris && /^https?:\/\//i.test(QRIS_IMAGE_URL)) {
-    invoiceEmbed.setImage(QRIS_IMAGE_URL);
+  if (isQris && payoraInfo.qrUrl && /^https?:\/\//i.test(payoraInfo.qrUrl)) {
+    invoiceEmbed.setImage(payoraInfo.qrUrl);
   }
 
   return invoiceEmbed;
@@ -204,12 +242,24 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
   );
 }
 
-function buildConfirmDonationRow(welcomeMessageId = '') {
-  return new ActionRowBuilder().addComponents(
+function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = false } = {}) {
+  const buttons = [
     new ButtonBuilder()
       .setCustomId('donation_confirm_order')
       .setLabel('Confirm Donation')
       .setStyle(ButtonStyle.Success),
+  ];
+
+  if (showCheckPayment) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId('donation_check_payment')
+        .setLabel('Cek Pembayaran')
+        .setStyle(ButtonStyle.Primary),
+    );
+  }
+
+  buttons.push(
     new ButtonBuilder()
       .setCustomId(`donation_select_payment:${welcomeMessageId}:qris`)
       .setLabel('QRIS')
@@ -227,6 +277,8 @@ function buildConfirmDonationRow(welcomeMessageId = '') {
       .setLabel('Batalkan Invoice')
       .setStyle(ButtonStyle.Danger),
   );
+
+  return new ActionRowBuilder().addComponents(buttons.slice(0, 5));
 }
 
 const createDonationHandler = {
@@ -275,7 +327,7 @@ const createDonationHandler = {
             '',
             '1. Read **Terms & Conditions**, then press **I Agree**.',
             '2. Press **Fill Donation Form** and complete the required details.',
-            '3. Choose **QRIS** or **PayPal**, then press **Confirm Donation** on the ticket card.',
+            '3. Choose **QRIS** or **PayPal**, cek pembayaran jika memakai QRIS, lalu press **Confirm Donation**.',
           ].join('\n'),
           color: '#57F287',
         }), interaction.guild, '#57F287');
@@ -417,7 +469,7 @@ const openDonationFormHandler = {
         .setCustomId('package_amount')
         .setLabel('Donation Package / Amount')
         .setStyle(TextInputStyle.Short)
-        .setPlaceholder('Example: VIP Package / $10 / Rp 100.000...')
+        .setPlaceholder('Example: VIP Package / 50000...')
         .setRequired(true)
         .setMaxLength(150);
 
@@ -526,21 +578,186 @@ const donationSelectPaymentHandler = {
         return;
       }
 
+      let payoraData = null;
+      if (methodKey === 'qris') {
+        const packageText = extractFieldValue(oldEmbed, 'Package / Total', '');
+        const numericAmount = parseAmountNumber(packageText);
+
+        if (!numericAmount) {
+          await replyUserError(interaction, {
+            type: ErrorTypes.VALIDATION,
+            message: 'Nominal pada **Package / Total** belum terbaca sebagai angka. Klik **Edit Form** dan sertakan nominal angka (contoh: `50000`).',
+          });
+          return;
+        }
+
+        await interaction.deferUpdate();
+        payoraData = await generatePayoraQris(numericAmount);
+        const { transactionId } = extractPayoraVisuals(payoraData);
+
+        const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId);
+        if (ticketData && transactionId) {
+          ticketData.payment = {
+            provider: 'payora',
+            method: 'qris',
+            transactionId: String(transactionId),
+            amount: numericAmount,
+            status: 'pending',
+            createdAt: new Date().toISOString(),
+          };
+          await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData);
+        }
+      }
+
       const invoiceEmbed = buildPaymentInvoiceEmbed({
         interaction,
         oldEmbed,
         methodKey,
+        payoraData,
       });
 
-      await interaction.update({
+      const payload = {
         embeds: [invoiceEmbed],
-        components: [buildConfirmDonationRow(welcomeMessageId)],
-      });
+        components: [buildConfirmDonationRow(welcomeMessageId, { showCheckPayment: methodKey === 'qris' })],
+      };
+
+      if (interaction.deferred) {
+        await interaction.editReply(payload);
+      } else {
+        await interaction.update(payload);
+      }
     } catch (error) {
       logger.error('Error selecting donation payment method:', error);
-      if (!interaction.replied && !interaction.deferred) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to update payment method.' });
+      if (interaction.deferred) {
+        await interaction.editReply({
+          embeds: [
+            applyServerBranding(
+              createEmbed({
+                title: 'Payment Generation Failed',
+                description: `Gagal membuat transaksi pembayaran: ${error.message}`,
+                color: '#ED4245',
+              }),
+              interaction.guild,
+              '#ED4245'
+            ),
+          ],
+        }).catch(() => {});
+      } else if (!interaction.replied) {
+        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `Failed to update payment method: ${error.message}` });
       }
+    }
+  }
+};
+
+const donationCheckPaymentHandler = {
+  name: 'donation_check_payment',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId);
+      const transactionId = ticketData?.payment?.transactionId;
+
+      if (!transactionId) {
+        await interaction.editReply({
+          embeds: [
+            applyServerBranding(
+              createEmbed({
+                title: 'Transaction Not Found',
+                description: 'ID transaksi PayOra tidak ditemukan pada tiket ini. Silakan klik tombol **QRIS** lagi untuk membuat invoice baru.',
+                color: '#ED4245',
+              }),
+              interaction.guild,
+              '#ED4245'
+            ),
+          ],
+        });
+        return;
+      }
+
+      const statusData = await getPayoraQrisStatus(transactionId);
+      const paid = isPayoraPaidStatus(statusData);
+
+      if (!paid) {
+        const currentStatus = String(
+          statusData?.status ?? statusData?.transaction_status ?? 'pending'
+        ).toUpperCase();
+
+        await interaction.editReply({
+          embeds: [
+            applyServerBranding(
+              createEmbed({
+                title: 'Pembayaran Belum Diterima',
+                description: `Status transaksi \`${transactionId}\` saat ini masih **${currentStatus}**. Silakan selesaikan pembayaran lalu klik **Cek Pembayaran** kembali.`,
+                color: '#FEE75C',
+              }),
+              interaction.guild,
+              '#FEE75C'
+            ),
+          ],
+        });
+        return;
+      }
+
+      ticketData.payment = {
+        ...ticketData.payment,
+        status: 'paid',
+        paidAt: new Date().toISOString(),
+      };
+      await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData);
+
+      const oldEmbed = interaction.message?.embeds?.[0];
+      if (oldEmbed && interaction.message) {
+        const updatedFields = oldEmbed.fields.map((f) =>
+          f.name === 'Pembayaran'
+            ? { name: 'Pembayaran', value: `PayOra QRIS - PAID (${transactionId})`, inline: false }
+            : f
+        );
+
+        const paidEmbed = applyServerBranding(
+          createEmbed({
+            title: 'Pembayaran Diterima',
+            description: `${oldEmbed.description || `Donor: ${interaction.user}`}\n\nPembayaran QRIS telah terverifikasi otomatis melalui PayOra.`,
+            color: '#57F287',
+            fields: updatedFields,
+          }),
+          interaction.guild,
+          '#57F287'
+        );
+
+        await interaction.message.edit({
+          embeds: [paidEmbed],
+          components: [],
+        }).catch(() => {});
+      }
+
+      const config = await getGuildConfig(client, interaction.guildId);
+      const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
+      await interaction.channel.send({
+        content: `${staffMention}Pembayaran QRIS untuk ${interaction.user} (\`${transactionId}\`) sudah **TERVERIFIKASI**! Silakan proses donasinya.`,
+        allowedMentions: config.donationStaffRoleId
+          ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
+          : { users: [interaction.user.id] },
+      }).catch(() => {});
+
+      await interaction.editReply({
+        embeds: [
+          applyServerBranding(
+            successEmbed('Pembayaran Terverifikasi', `Transaksi \`${transactionId}\` sudah tercatat lunas.`),
+            interaction.guild,
+            '#57F287'
+          ),
+        ],
+      });
+    } catch (error) {
+      logger.error('Error checking PayOra payment status:', error);
+      await replyUserError(interaction, {
+        type: ErrorTypes.UNKNOWN,
+        message: `Gagal mengecek status pembayaran: ${error.message}`,
+      }).catch(() => {});
     }
   }
 };
@@ -877,6 +1094,7 @@ export {
   openDonationFormHandler,
   donationFormModalHandler,
   donationSelectPaymentHandler,
+  donationCheckPaymentHandler,
   donationCancelInvoiceHandler,
   donationConfirmOrderHandler,
   closeDonationModalHandler,
