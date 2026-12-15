@@ -13,11 +13,12 @@ import {
 
 const LOG_DESTINATIONS = ['audit', 'applications', 'reports'];
 
-const SUPPRESSED_REACTION_LOG_EVENTS = new Set([
+const SUPPRESSED_LOG_EVENTS = new Set([
   'reactionrole.create',
   'reactionrole.remove',
   'reactionrole.delete',
   'reactionrole.update',
+  'moderation.ban',
 ]);
 
 const EVENT_TYPES = {
@@ -212,8 +213,8 @@ export async function logEvent({
   channelId: overrideChannelId = null,
 }) {
   try {
-    // Abaikan log reaction role create / remove / delete / update agar tidak masuk ke channel invite-log
-    if (SUPPRESSED_REACTION_LOG_EVENTS.has(eventType)) {
+    // Abaikan event yang ditekan (termasuk reaction role & moderation.ban) agar tidak masuk ke channel invite-log
+    if (SUPPRESSED_LOG_EVENTS.has(eventType)) {
       return null;
     }
 
