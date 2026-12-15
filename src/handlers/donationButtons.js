@@ -106,6 +106,49 @@ function buildWelcomeActionRow({ formSubmitted = false } = {}) {
   );
 }
 
+function buildPaymentSelectionRow(welcomeMessageId = '') {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`donation_select_payment:${welcomeMessageId}:qris`)
+      .setLabel('QRIS')
+      .setEmoji('✅')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(`donation_select_payment:${welcomeMessageId}:paypal`)
+      .setLabel('PayPal')
+      .setEmoji('🅿️')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`donation_open_form:${welcomeMessageId}`)
+      .setLabel('Edit Form')
+      .setEmoji('✏️')
+      .setStyle(ButtonStyle.Secondary),
+  );
+}
+
+function buildConfirmDonationRow(welcomeMessageId = '') {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('donation_confirm_order')
+      .setLabel('Confirm Donation')
+      .setEmoji('✅')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(`donation_select_payment:${welcomeMessageId}:qris`)
+      .setLabel('QRIS')
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`donation_select_payment:${welcomeMessageId}:paypal`)
+      .setLabel('PayPal')
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`donation_open_form:${welcomeMessageId}`)
+      .setLabel('Edit Form')
+      .setEmoji('✏️')
+      .setStyle(ButtonStyle.Secondary),
+  );
+}
+
 const createDonationHandler = {
   name: 'create_donation',
   async execute(interaction, client) {
@@ -152,7 +195,7 @@ const createDonationHandler = {
             '',
             '1. Read **Terms & Conditions**, then press **I Agree**.',
             '2. Press **Fill Donation Form** and complete the required details.',
-            '3. Review your details and total, then press **Confirm Donation** on the ticket card.',
+            '3. Choose **QRIS** or **PayPal**, then press **Confirm Donation** on the ticket card.',
           ].join('\n'),
           color: '#57F287',
         }), interaction.guild, '#57F287');
@@ -299,14 +342,6 @@ const openDonationFormHandler = {
         .setRequired(true)
         .setMaxLength(150);
 
-      const paymentInput = new TextInputBuilder()
-        .setCustomId('payment_method')
-        .setLabel('Payment Method')
-        .setStyle(TextInputStyle.Short)
-        .setPlaceholder('Example: QRIS / Bank Transfer / E-Wallet / PayPal...')
-        .setRequired(true)
-        .setMaxLength(100);
-
       const notesInput = new TextInputBuilder()
         .setCustomId('notes')
         .setLabel('Additional Notes (Optional)')
@@ -318,7 +353,6 @@ const openDonationFormHandler = {
       modal.addComponents(
         new ActionRowBuilder().addComponents(ignInput),
         new ActionRowBuilder().addComponents(packageInput),
-        new ActionRowBuilder().addComponents(paymentInput),
         new ActionRowBuilder().addComponents(notesInput),
       );
 
@@ -343,10 +377,9 @@ const donationFormModalHandler = {
 
       const ign = interaction.fields.getTextInputValue('ign').trim();
       const packageAmount = interaction.fields.getTextInputValue('package_amount').trim();
-      const paymentMethod = interaction.fields.getTextInputValue('payment_method').trim();
       const notes = interaction.fields.getTextInputValue('notes')?.trim() || '-';
 
-      const welcomeMessageId = args?.[0] || interaction.customId.split(':')[1];
+      const welcomeMessageId = args?.[0] || interaction.customId.split(':')[1] || '';
       if (welcomeMessageId && interaction.channel) {
         const welcomeMsg = await interaction.channel.messages.fetch(welcomeMessageId).catch(() => null);
         if (welcomeMsg) {
@@ -358,37 +391,24 @@ const donationFormModalHandler = {
 
       const cardEmbed = applyServerBranding(createEmbed({
         title: '🎫 Donation Ticket Card',
-        description: `Donor: ${interaction.user}\nPlease review your details below, then press **Confirm Donation** if everything looks right.`,
+        description: `Donor: ${interaction.user}\nPlease click **QRIS** or **PayPal** below to choose your payment method, then press **Confirm Donation**.`,
         color: '#57F287',
         fields: [
           { name: '👤 In-Game Name / ID', value: ign, inline: true },
           { name: '💎 Package / Total', value: packageAmount, inline: true },
-          { name: '💳 Payment Method', value: paymentMethod, inline: true },
+          { name: '💳 Payment Method', value: 'Not selected yet', inline: true },
           { name: '📝 Notes', value: notes, inline: false },
-          { name: '📌 Status', value: '⏳ Waiting for Donor Confirmation', inline: false },
+          { name: '📌 Status', value: '⏳ Waiting for Payment Method Selection', inline: false },
         ],
       }), interaction.guild, '#57F287');
 
-      const confirmRow = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('donation_confirm_order')
-          .setLabel('Confirm Donation')
-          .setEmoji('✅')
-          .setStyle(ButtonStyle.Success),
-        new ButtonBuilder()
-          .setCustomId(`donation_open_form:${welcomeMessageId || ''}`)
-          .setLabel('Edit Form')
-          .setEmoji('✏️')
-          .setStyle(ButtonStyle.Secondary)
-      );
-
       await interaction.channel.send({
         embeds: [cardEmbed],
-        components: [confirmRow],
+        components: [buildPaymentSelectionRow(welcomeMessageId)],
       });
 
       const submittedEmbed = applyServerBranding(
-        successEmbed('Form Submitted', 'Please review the donation ticket card in the channel and press **Confirm Donation**.'),
+        successEmbed('Form Submitted', 'Please click **QRIS** or **PayPal** on the donation ticket card, then press **Confirm Donation**.'),
         interaction.guild,
         '#57F287'
       );
@@ -403,6 +423,62 @@ const donationFormModalHandler = {
   }
 };
 
+const donationSelectPaymentHandler = {
+  name: 'donation_select_payment',
+  async execute(interaction, _client, args) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+
+      const parts = interaction.customId.split(':');
+      const welcomeMessageId = args?.[0] ?? parts[1] ?? '';
+      const methodKey = (args?.[1] ?? parts[2] ?? '').toLowerCase();
+
+      if (methodKey !== 'qris' && methodKey !== 'paypal') {
+        await replyUserError(interaction, {
+          type: ErrorTypes.VALIDATION,
+          message: 'Invalid payment method selection. Please choose **QRIS** or **PayPal**.',
+        });
+        return;
+      }
+
+      const paymentLabel = methodKey === 'qris' ? '✅ QRIS' : '✅ PayPal';
+      const oldEmbed = interaction.message?.embeds?.[0];
+
+      if (!oldEmbed) {
+        await interaction.deferUpdate();
+        return;
+      }
+
+      const updatedFields = oldEmbed.fields.map((f) => {
+        if (f.name === '💳 Payment Method') {
+          return { name: '💳 Payment Method', value: paymentLabel, inline: true };
+        }
+        if (f.name === '📌 Status') {
+          return { name: '📌 Status', value: '⏳ Ready for Donor Confirmation', inline: false };
+        }
+        return f;
+      });
+
+      const updatedEmbed = applyServerBranding(createEmbed({
+        title: oldEmbed.title || '🎫 Donation Ticket Card',
+        description: `Donor: ${interaction.user}\nSelected payment method: **${paymentLabel}**. Press **Confirm Donation** to proceed.`,
+        color: '#57F287',
+        fields: updatedFields,
+      }), interaction.guild, '#57F287');
+
+      await interaction.update({
+        embeds: [updatedEmbed],
+        components: [buildConfirmDonationRow(welcomeMessageId)],
+      });
+    } catch (error) {
+      logger.error('Error selecting donation payment method:', error);
+      if (!interaction.replied && !interaction.deferred) {
+        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to update payment method.' });
+      }
+    }
+  }
+};
+
 const donationConfirmOrderHandler = {
   name: 'donation_confirm_order',
   async execute(interaction, client) {
@@ -411,6 +487,15 @@ const donationConfirmOrderHandler = {
 
       const config = await getGuildConfig(client, interaction.guildId);
       const oldEmbed = interaction.message.embeds[0];
+      const paymentField = oldEmbed?.fields?.find((f) => f.name === '💳 Payment Method');
+
+      if (!paymentField || paymentField.value === 'Not selected yet') {
+        await interaction.reply({
+          content: '⚠️ Please select **QRIS** or **PayPal** first before pressing **Confirm Donation**.',
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
 
       if (oldEmbed) {
         const updatedFields = oldEmbed.fields.map((f) =>
@@ -436,7 +521,7 @@ const donationConfirmOrderHandler = {
 
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}✅ ${interaction.user} has confirmed their donation details. Please wait a moment, our admin/staff will send payment instructions shortly.`,
+        content: `${staffMention}✅ ${interaction.user} has confirmed their donation details (${paymentField.value}). Please wait a moment, our admin/staff will send payment instructions shortly.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
@@ -675,6 +760,7 @@ export {
   donationTermsAgreeHandler,
   openDonationFormHandler,
   donationFormModalHandler,
+  donationSelectPaymentHandler,
   donationConfirmOrderHandler,
   closeDonationModalHandler,
   closeDonationHandler,
