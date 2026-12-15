@@ -4,131 +4,161 @@ import {
     ChannelType,
     MessageFlags,
 } from 'discord.js';
-import { successEmbed } from '../../utils/embeds.js';
-import { logEvent } from '../../utils/moderation.js';
+import { successEmbed, errorEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
-import { sanitizeInput } from '../../utils/validation.js';
 
-const TEXT_CHANNEL_TYPES = [
-    ChannelType.GuildText,
-    ChannelType.GuildAnnouncement,
-];
+function parseTargetChannelIds(rawText, fallbackChannelId) {
+    const ids = [];
+    const seen = new Set();
 
-function resolveTargetChannel(interaction) {
-    const selected = interaction.options.getChannel('channel');
-    if (selected) {
-        return selected;
+    const addId = (id) => {
+        const clean = String(id || '').trim();
+        if (/^\d{15,22}$/.test(clean) && !seen.has(clean)) {
+            seen.add(clean);
+            ids.push(clean);
+        }
+    };
+
+    if (typeof rawText === 'string' && rawText.trim()) {
+        const mentionMatches = rawText.matchAll(/<#(\d{15,22})>/g);
+        for (const match of mentionMatches) {
+            addId(match[1]);
+        }
+
+        const tokenMatches = rawText.matchAll(/(?:^|[\s,;|\n]+)(\d{15,22})(?=$|[\s,;|\n]+)/g);
+        for (const match of tokenMatches) {
+            addId(match[1]);
+        }
     }
 
-    if (!interaction.channel || !TEXT_CHANNEL_TYPES.includes(interaction.channel.type)) {
-        return null;
+    if (ids.length === 0 && fallbackChannelId) {
+        addId(fallbackChannelId);
     }
 
-    return interaction.channel;
+    return ids;
+}
+
+function isSendableGuildChannel(channel, guildId) {
+    if (!channel || channel.guildId !== guildId) return false;
+    if (channel.isThread?.()) return false;
+    return (
+        channel.type === ChannelType.GuildText ||
+        channel.type === ChannelType.GuildAnnouncement
+    );
 }
 
 export default {
     data: new SlashCommandBuilder()
         .setName('say')
-        .setDescription('Send a plain message as the bot')
-        .addStringOption((option) =>
-            option
-                .setName('message')
-                .setDescription('The message the bot should send')
-                .setRequired(true)
-                .setMaxLength(2000),
-        )
-        .addChannelOption((option) =>
-            option
-                .setName('channel')
-                .setDescription('Channel to send in (defaults to the current channel)')
-                .addChannelTypes(...TEXT_CHANNEL_TYPES)
-                .setRequired(false),
-        )
+        .setDescription('Kirim pesan atas nama bot ke satu atau beberapa channel')
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
-        .setDMPermission(false),
-    category: 'moderation',
-    abuseProtection: { maxAttempts: 8, windowMs: 60_000 },
+        .addStringOption(option =>
+            option
+                .setName('pesan')
+                .setDescription('Isi pesan yang ingin dikirim oleh bot')
+                .setRequired(true)
+                .setMaxLength(2000)
+        )
+        .addStringOption(option =>
+            option
+                .setName('channels')
+                .setDescription('Daftar #channel atau Channel ID (pisahkan spasi/koma). Kosongkan untuk channel ini')
+                .setRequired(false)
+        )
+        .addChannelOption(option =>
+            option
+                .setName('channel_tambahan')
+                .setDescription('Opsional: pilih satu channel tambahan')
+                .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+                .setRequired(false)
+        ),
 
-    async execute(interaction, _config, client) {
-        const deferSuccess = await InteractionHelper.safeDefer(interaction, {
-            flags: MessageFlags.Ephemeral,
-        });
-        if (!deferSuccess) {
-            logger.warn('Say interaction defer failed', {
-                userId: interaction.user.id,
-                guildId: interaction.guildId,
-                commandName: 'say',
-            });
-            return;
-        }
+    async execute(interaction) {
+        const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+        if (!deferSuccess) return;
 
-        const rawMessage = interaction.options.getString('message');
-        const message = sanitizeInput(rawMessage, 2000);
-
-        if (!message) {
-            return replyUserError(interaction, {
-                type: ErrorTypes.VALIDATION,
-                message: 'Message cannot be empty.',
-            });
-        }
-
-        const channel = resolveTargetChannel(interaction);
-        if (!channel) {
-            return replyUserError(interaction, {
-                type: ErrorTypes.VALIDATION,
-                message: 'Choose a text channel or run this command in one.',
+        if (!interaction.inGuild() || !interaction.guild) {
+            return InteractionHelper.safeEditReply(interaction, {
+                embeds: [errorEmbed('Server Only', 'Perintah `/say` hanya bisa digunakan di dalam server.')],
             });
         }
 
-        const memberPermissions = channel.permissionsFor(interaction.member);
-        const botPermissions = channel.permissionsFor(interaction.guild.members.me);
+        const guild = interaction.guild;
+        const messageText = interaction.options.getString('pesan', true).trim();
+        const rawChannels = interaction.options.getString('channels') || '';
+        const extraChannel = interaction.options.getChannel('channel_tambahan');
 
-        if (!memberPermissions?.has(PermissionFlagsBits.SendMessages)) {
-            return replyUserError(interaction, {
-                type: ErrorTypes.PERMISSION,
-                message: `You do not have permission to send messages in ${channel}.`,
+        if (!messageText) {
+            return InteractionHelper.safeEditReply(interaction, {
+                embeds: [errorEmbed('Pesan Kosong', 'Isi pesan tidak boleh kosong.')],
             });
         }
 
-        if (!botPermissions?.has(PermissionFlagsBits.SendMessages)) {
-            return replyUserError(interaction, {
-                type: ErrorTypes.PERMISSION,
-                message: `I do not have permission to send messages in ${channel}.`,
+        const channelIds = parseTargetChannelIds(rawChannels, extraChannel ? null : interaction.channelId);
+        if (extraChannel?.id && !channelIds.includes(extraChannel.id)) {
+            channelIds.push(extraChannel.id);
+        }
+
+        const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+        if (!me) {
+            return InteractionHelper.safeEditReply(interaction, {
+                embeds: [errorEmbed('Bot Error', 'Tidak dapat memuat data member bot di server ini.')],
             });
         }
 
-        const sentMessage = await channel.send({ content: message });
+        const sentChannels = [];
+        const failedChannels = [];
 
-        await logEvent({
-            client,
-            guild: interaction.guild,
-            event: {
-                action: 'Bot Message Sent',
-                target: `${channel} (${channel.id})`,
-                executor: `${interaction.user.tag} (${interaction.user.id})`,
-                reason: message.length > 200
-                    ? `${message.slice(0, 197)}...`
-                    : message,
-                metadata: {
-                    channelId: channel.id,
-                    messageId: sentMessage.id,
-                    moderatorId: interaction.user.id,
-                    messageLength: message.length,
-                },
-            },
-        });
+        for (const channelId of channelIds) {
+            const channel =
+                guild.channels.cache.get(channelId) ||
+                await guild.channels.fetch(channelId).catch(() => null);
 
-        await InteractionHelper.safeEditReply(interaction, {
-            embeds: [
-                successEmbed(
-                    'Message Sent',
-                    `Posted in ${channel}. [Jump to message](${sentMessage.url})`,
-                ),
-            ],
-            flags: MessageFlags.Ephemeral,
+            if (!isSendableGuildChannel(channel, guild.id)) {
+                failedChannels.push(`<#${channelId}> (bukan text/announcement channel valid)`);
+                continue;
+            }
+
+            const permissions = channel.permissionsFor(me);
+            if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
+                failedChannels.push(`${channel} (bot kurang izin View Channel / Send Messages)`);
+                continue;
+            }
+
+            try {
+                await channel.send({ content: messageText });
+                sentChannels.push(`${channel}`);
+            } catch (err) {
+                logger.error(`Command /say failed to send to #${channel.name} (${channel.id}):`, err);
+                failedChannels.push(`${channel} (${err.message || 'gagal mengirim'})`);
+            }
+        }
+
+        logger.info(
+            `Command /say by ${interaction.user.tag} -> sent: [${channelIds.join(', ')}] (ok: ${sentChannels.length}, fail: ${failedChannels.length})`
+        );
+
+        if (sentChannels.length === 0) {
+            return InteractionHelper.safeEditReply(interaction, {
+                embeds: [
+                    errorEmbed(
+                        'Gagal Mengirim Pesan',
+                        failedChannels.length
+                            ? `Pesan gagal dikirim ke semua target:\n• ${failedChannels.join('\n• ')}`
+                            : 'Tidak ada channel tujuan yang valid.'
+                    ),
+                ],
+            });
+        }
+
+        const summaryLines = [`✅ Terkirim ke: ${sentChannels.join(', ')}`];
+        if (failedChannels.length > 0) {
+            summaryLines.push(`⚠️ Gagal / Terlewat:\n• ${failedChannels.join('\n• ')}`);
+        }
+
+        return InteractionHelper.safeEditReply(interaction, {
+            embeds: [successEmbed('Pesan Terkirim', summaryLines.join('\n\n'))],
         });
     },
 };
