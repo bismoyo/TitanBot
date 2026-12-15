@@ -17,7 +17,6 @@ import { checkRateLimit } from '../utils/rateLimiter.js';
 import { replyUserError, ErrorTypes, handleInteractionError, createError } from '../utils/errorHandler.js';
 import { getDonationPermissionContext } from '../utils/ticket/donationPermissions.js';
 
-// Tracks donation messages/channels where the user has agreed to Terms & Conditions
 const agreedDonationMessages = new Set();
 const agreedDonationChannels = new Set();
 
@@ -30,6 +29,22 @@ function hasAgreedDonationTerms(messageId, channelId) {
 function markDonationTermsAgreed(messageId, channelId) {
   if (messageId) agreedDonationMessages.add(String(messageId));
   if (channelId) agreedDonationChannels.add(String(channelId));
+}
+
+function applyServerBranding(embed, guild, color = '#57F287') {
+  const brandName = guild?.name || 'RF Online : Absolute Zero';
+  const brandIcon = guild?.iconURL() || undefined;
+
+  if (embed && typeof embed.setColor === 'function') {
+    embed.setColor(color);
+  }
+  if (embed && typeof embed.setFooter === 'function') {
+    embed.setFooter({ text: brandName, iconURL: brandIcon });
+  }
+  if (embed && typeof embed.setTimestamp === 'function') {
+    embed.setTimestamp();
+  }
+  return embed;
 }
 
 async function ensureGuildContext(interaction) {
@@ -91,7 +106,6 @@ function buildWelcomeActionRow({ formSubmitted = false } = {}) {
   );
 }
 
-// 1. Panel button click -> Directly create donation channel & send instruction embed
 const createDonationHandler = {
   name: 'create_donation',
   async execute(interaction, client) {
@@ -131,7 +145,7 @@ const createDonationHandler = {
       if (channel) {
         const staffMention = config.donationStaffRoleId ? ` <@&${config.donationStaffRoleId}>` : '';
 
-        const welcomeEmbed = createEmbed({
+        const welcomeEmbed = applyServerBranding(createEmbed({
           title: '💎 Donation Ticket',
           description: [
             'Welcome! Before your donation is processed:',
@@ -140,9 +154,8 @@ const createDonationHandler = {
             '2. Press **Fill Donation Form** and complete the required details.',
             '3. Review your details and total, then press **Confirm Donation** on the ticket card.',
           ].join('\n'),
-          color: '#5865F2',
-          footer: { text: `Donor: ${interaction.user.tag}` },
-        });
+          color: '#57F287',
+        }), interaction.guild, '#57F287');
 
         await channel.send({
           content: `${interaction.user}${staffMention}`,
@@ -154,13 +167,19 @@ const createDonationHandler = {
         }).catch(() => {});
       }
 
+      const createdEmbed = applyServerBranding(
+        successEmbed(
+          'Donation Ticket Created',
+          `Your donation ticket has been created in ${channel}!\nPlease follow the steps inside the channel.`
+        ),
+        interaction.guild,
+        '#57F287'
+      );
+
       await interaction.editReply({
         content: null,
         components: [],
-        embeds: [successEmbed(
-          'Donation Ticket Created',
-          `Your donation ticket has been created in ${channel}!\nPlease follow the steps inside the channel.`
-        )]
+        embeds: [createdEmbed]
       });
     } catch (error) {
       await handleInteractionError(interaction, error, { type: 'button', handler: 'donation', customId: interaction.customId });
@@ -168,7 +187,6 @@ const createDonationHandler = {
   }
 };
 
-// 2. Click "Terms & Conditions" -> Show T&C embed + "I Agree" button
 const donationTermsHandler = {
   name: 'donation_terms',
   async execute(interaction, client) {
@@ -178,7 +196,7 @@ const donationTermsHandler = {
       const config = await getGuildConfig(client, interaction.guildId);
       const customTerms = (config.donationTermsMessage || config.ticketAutoMsgDonation)?.trim();
 
-      const termsEmbed = createEmbed({
+      const termsEmbed = applyServerBranding(createEmbed({
         title: 'Terms & Conditions',
         description: customTerms || [
           '📋 **TERMS & CONDITIONS — DONATION**',
@@ -188,8 +206,8 @@ const donationTermsHandler = {
           '3. Ensure your In-Game Name (IGN) / Account ID and package details are correct.',
           '4. Only transfer to official payment channels provided in this ticket.',
         ].join('\n'),
-        color: '#F1C40F',
-      });
+        color: '#57F287',
+      }), interaction.guild, '#57F287');
 
       const agreeRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -213,7 +231,6 @@ const donationTermsHandler = {
   }
 };
 
-// 3. Click "I Agree" -> Record user agreement so "Fill Donation Form" becomes available
 const donationTermsAgreeHandler = {
   name: 'donation_terms_agree',
   async execute(interaction, client, args) {
@@ -223,13 +240,17 @@ const donationTermsAgreeHandler = {
       const welcomeMessageId = args?.[0] || interaction.customId.split(':')[1];
       markDonationTermsAgreed(welcomeMessageId, interaction.channelId);
 
+      const agreedEmbed = applyServerBranding(
+        successEmbed(
+          '✅ Terms & Conditions Agreed',
+          'Thank you! You can now press **Fill Donation Form**.'
+        ),
+        interaction.guild,
+        '#57F287'
+      );
+
       await interaction.update({
-        embeds: [
-          successEmbed(
-            '✅ Terms & Conditions Agreed',
-            'Thank you! You can now press **Fill Donation Form**.'
-          ),
-        ],
+        embeds: [agreedEmbed],
         components: [],
       });
     } catch (error) {
@@ -241,7 +262,6 @@ const donationTermsAgreeHandler = {
   }
 };
 
-// 4. Click "Fill Donation Form" -> Block if T&C not agreed; open modal if agreed
 const openDonationFormHandler = {
   name: 'donation_open_form',
   async execute(interaction, client, args) {
@@ -312,7 +332,6 @@ const openDonationFormHandler = {
   }
 };
 
-// 5. Submit Form Modal -> Send Donation Ticket Card with Confirm button
 const donationFormModalHandler = {
   name: 'donation_form_modal',
   async execute(interaction, client, args) {
@@ -337,10 +356,10 @@ const donationFormModalHandler = {
         }
       }
 
-      const cardEmbed = createEmbed({
+      const cardEmbed = applyServerBranding(createEmbed({
         title: '🎫 Donation Ticket Card',
         description: `Donor: ${interaction.user}\nPlease review your details below, then press **Confirm Donation** if everything looks right.`,
-        color: '#5865F2',
+        color: '#57F287',
         fields: [
           { name: '👤 In-Game Name / ID', value: ign, inline: true },
           { name: '💎 Package / Total', value: packageAmount, inline: true },
@@ -348,8 +367,7 @@ const donationFormModalHandler = {
           { name: '📝 Notes', value: notes, inline: false },
           { name: '📌 Status', value: '⏳ Waiting for Donor Confirmation', inline: false },
         ],
-        footer: { text: `User ID: ${interaction.user.id}` },
-      });
+      }), interaction.guild, '#57F287');
 
       const confirmRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -369,8 +387,14 @@ const donationFormModalHandler = {
         components: [confirmRow],
       });
 
+      const submittedEmbed = applyServerBranding(
+        successEmbed('Form Submitted', 'Please review the donation ticket card in the channel and press **Confirm Donation**.'),
+        interaction.guild,
+        '#57F287'
+      );
+
       await interaction.editReply({
-        embeds: [successEmbed('Form Submitted', 'Please review the donation ticket card in the channel and press **Confirm Donation**.')],
+        embeds: [submittedEmbed],
       });
     } catch (error) {
       logger.error('Error submitting donation form modal:', error);
@@ -379,7 +403,6 @@ const donationFormModalHandler = {
   }
 };
 
-// 6. Click "Confirm Donation" -> Lock ticket card & ping staff to process payment
 const donationConfirmOrderHandler = {
   name: 'donation_confirm_order',
   async execute(interaction, client) {
@@ -396,13 +419,12 @@ const donationConfirmOrderHandler = {
             : f
         );
 
-        const confirmedEmbed = createEmbed({
+        const confirmedEmbed = applyServerBranding(createEmbed({
           title: oldEmbed.title || '🎫 Donation Ticket Card',
           description: `Donor: ${interaction.user}\nDonation details have been confirmed by the donor.`,
           color: '#57F287',
           fields: updatedFields,
-          footer: oldEmbed.footer,
-        });
+        }), interaction.guild, '#57F287');
 
         await interaction.update({
           embeds: [confirmedEmbed],
@@ -472,7 +494,12 @@ const closeDonationModalHandler = {
       const reason = providedReason || 'Closed via donation ticket button without a specific reason.';
 
       await closeDonationTicket(interaction.channel, interaction.user, reason);
-      await interaction.editReply({ embeds: [successEmbed('Donation Ticket Closed', 'This donation ticket has been closed.')] });
+      const closedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Closed', 'This donation ticket has been closed.'),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [closedEmbed] });
     } catch (error) {
       logger.error('Error submitting close donation modal:', error);
       await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while closing the donation ticket.' }).catch(() => {});
@@ -491,147 +518,12 @@ const claimDonationHandler = {
       if (!deferSuccess) return;
 
       await claimDonationTicket(interaction.channel, interaction.user);
-      await interaction.editReply({ embeds: [successEmbed('Donation Ticket Claimed', 'You have claimed this donation ticket.')] });
+      const claimedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Claimed', 'You have claimed this donation ticket.'),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [claimedEmbed] });
     } catch (error) {
       logger.error('Error claiming donation ticket:', error);
-      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while claiming the donation ticket.' }).catch(() => {});
-    }
-  }
-};
-
-const pinDonationHandler = {
-  name: 'donation_pin',
-  async execute(interaction, client) {
-    try {
-      if (!(await ensureGuildContext(interaction))) return;
-      await assertDonationPermission(interaction, client, 'pin donation tickets', {}, 2000);
-
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
-
-      const channel = interaction.channel;
-      if (!channel.parent) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'This donation ticket is not in a category.' });
-        return;
-      }
-
-      const hasPinEmoji = channel.name.startsWith('📌');
-      if (hasPinEmoji) {
-        const newName = channel.name.replace(/^📌\s*/, '');
-        await channel.edit({ name: newName, position: 999 });
-        await interaction.editReply({
-          embeds: [createEmbed({
-            title: '📌 Donation Ticket Unpinned',
-            description: 'This donation ticket has been unpinned.',
-            color: 0x95A5A6
-          })],
-          flags: MessageFlags.Ephemeral
-        });
-      } else {
-        const pinnedName = `📌 ${channel.name}`;
-        await channel.edit({ name: pinnedName, position: 0 });
-        await interaction.editReply({
-          embeds: [createEmbed({
-            title: '📌 Donation Ticket Pinned',
-            description: 'This donation ticket has been pinned to the top of the category.',
-            color: 0x3498db
-          })],
-          flags: MessageFlags.Ephemeral
-        });
-      }
-
-      await logDonationEvent({
-        client: interaction.client,
-        guildId: interaction.guildId,
-        event: {
-          type: hasPinEmoji ? 'unpin' : 'pin',
-          ticketId: channel.id,
-          ticketNumber: channel.name.replace(/[^0-9]/g, ''),
-          userId: interaction.user.id,
-          executorId: interaction.user.id,
-          metadata: { isPinned: !hasPinEmoji }
-        }
-      });
-    } catch (error) {
-      logger.error('Error pinning/unpinning donation ticket:', error);
-      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to pin/unpin the donation ticket.' }).catch(() => {});
-    }
-  }
-};
-
-const unclaimDonationHandler = {
-  name: 'donation_unclaim',
-  async execute(interaction, client) {
-    try {
-      if (!(await ensureGuildContext(interaction))) return;
-      await assertDonationPermission(interaction, client, 'unclaim donation tickets', {}, 2000);
-
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
-
-      await unclaimDonationTicket(interaction.channel, interaction.member);
-      await interaction.editReply({ embeds: [successEmbed('Donation Ticket Unclaimed', 'This donation ticket has been unclaimed.')] });
-    } catch (error) {
-      logger.error('Error unclaiming donation ticket:', error);
-      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while unclaiming the donation ticket.' }).catch(() => {});
-    }
-  }
-};
-
-const reopenDonationHandler = {
-  name: 'donation_reopen',
-  async execute(interaction, client) {
-    try {
-      if (!(await ensureGuildContext(interaction))) return;
-      await assertDonationPermission(interaction, client, 'reopen donation tickets', {}, 2000);
-
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
-
-      const { openCategoryMoveFailed } = await reopenDonationTicket(interaction.channel, interaction.member);
-      let reopenMessage = 'This donation ticket has been reopened.';
-      if (openCategoryMoveFailed) {
-        reopenMessage += ' Note: Could not move the channel back to the open donations category.';
-      }
-      await interaction.editReply({ embeds: [successEmbed('Donation Ticket Reopened', reopenMessage)] });
-    } catch (error) {
-      logger.error('Error reopening donation ticket:', error);
-      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while reopening the donation ticket.' }).catch(() => {});
-    }
-  }
-};
-
-const deleteDonationHandler = {
-  name: 'donation_delete',
-  async execute(interaction, client) {
-    try {
-      if (!(await ensureGuildContext(interaction))) return;
-      await assertDonationPermission(interaction, client, 'delete donation tickets', {}, 2000);
-
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
-
-      await deleteDonationTicket(interaction.channel, interaction.member);
-      await interaction.editReply({ embeds: [successEmbed('Donation Ticket Deleted', 'This donation ticket will be deleted shortly.')] });
-    } catch (error) {
-      logger.error('Error deleting donation ticket:', error);
-      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while deleting the donation ticket.' }).catch(() => {});
-    }
-  }
-};
-
-export default createDonationHandler;
-export {
-  donationTermsHandler,
-  donationTermsAgreeHandler,
-  openDonationFormHandler,
-  donationFormModalHandler,
-  donationConfirmOrderHandler,
-  closeDonationModalHandler,
-  closeDonationHandler,
-  claimDonationHandler,
-  pinDonationHandler,
-  unclaimDonationHandler,
-  reopenDonationHandler,
-  deleteDonationHandler
-};
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred
