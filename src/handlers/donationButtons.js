@@ -996,7 +996,7 @@ const donationOrderClaimHandler = {
         const updatedEmbed = applyServerBranding(
           createEmbed({
             title: 'Donasi Sedang Diproses',
-            description: `${oldEmbed.description || ''}\n\nSedang diproses oleh ${interaction.user} (**On Process**). Klik **Selesai** setelah donasi dikirim.`,
+            description: `${oldEmbed.description || ''}\n\nSedang diproses oleh ${interaction.user} (**ON PROCESS**). Klik **Selesai** setelah donasi dikirim.`,
             color: '#FEE75C',
             fields: oldEmbed.fields,
           }),
@@ -1011,7 +1011,7 @@ const donationOrderClaimHandler = {
       }
 
       await interaction.channel.send({
-        content: `Donasi sedang diproses (**On Process**) oleh ${interaction.user}.`,
+        content: `Donasi sedang diproses (**ON PROCESS**) oleh ${interaction.user}.`,
       }).catch(() => {});
 
       await interaction.editReply({
