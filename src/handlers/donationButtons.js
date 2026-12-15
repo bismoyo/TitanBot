@@ -346,7 +346,6 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
     ? String(payoraInfo.transactionId)
     : `AZ-${interaction.channelId.slice(-6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
 
-  const ign = extractFieldValue(oldEmbed, 'In-Game Name / ID');
   const packageText = extractFieldValue(oldEmbed, 'Package / Total');
   const notes = extractFieldValue(oldEmbed, 'Notes');
 
@@ -366,10 +365,10 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
     ? [
         hasQrAttachment
           ? 'Scan QRIS di bawah dan bayar sesuai **Total tagihan**.'
-          : 'Buka link pembayaran di bawah dan bayar sesuai **Total tagihan**.',
-        payoraInfo.checkoutUrl ? `Link pembayaran: ${payoraInfo.checkoutUrl}` : null,
+          : 'Silakan bayar sesuai **Total tagihan**.',
+        '',
         'Setelah membayar, klik **Cek Pembayaran** untuk verifikasi otomatis lewat PayOra atau **Confirm Donation**.',
-      ].filter(Boolean).join('\n')
+      ].join('\n')
     : `Kirim pembayaran ke PayPal **\`${PAYPAL_TARGET}\`** sesuai nominal **${packageText}** dengan catatan Order ID \`${orderId}\`, lalu klik **Confirm Donation**.`;
 
   const invoiceEmbed = applyServerBranding(createEmbed({
@@ -776,9 +775,7 @@ const donationFormModalHandler = {
       if (welcomeMessageId && interaction.channel) {
         const welcomeMsg = await interaction.channel.messages.fetch(welcomeMessageId).catch(() => null);
         if (welcomeMsg) {
-          await welcomeMsg.edit({
-            components: [buildWelcomeActionRow({ formSubmitted: true })],
-          }).catch(() => {});
+          await welcomeMsg.delete().catch(() => {});
         }
       }
 
