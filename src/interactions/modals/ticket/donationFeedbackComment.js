@@ -1,5 +1,5 @@
 import { EmbedBuilder, MessageFlags } from 'discord.js';
-import { getTicketData, saveTicketData } from '../../../utils/database.js';
+import { getDonationTicketData, saveDonationTicketData } from '../../../utils/database.js';
 import { logger } from '../../../utils/logger.js';
 import { getColor } from '../../../config/bot.js';
 import { logDonationFeedback } from '../../../utils/ticket/donationLogging.js';
@@ -48,7 +48,7 @@ export default {
 
         let ticketData;
         try {
-            ticketData = await getTicketData(guildId, channelId);
+            ticketData = await getDonationTicketData(guildId, channelId);
         } catch (err) {
             logger.warn('donationFeedbackComment: failed to load ticket data', { guildId, channelId, error: err.message });
         }
@@ -82,7 +82,7 @@ export default {
         };
 
         try {
-            await saveTicketData(guildId, channelId, ticketData);
+            await saveDonationTicketData(guildId, channelId, ticketData);
         } catch (err) {
             logger.error('donationFeedbackComment: failed to save feedback', { guildId, channelId, error: err.message });
         }
