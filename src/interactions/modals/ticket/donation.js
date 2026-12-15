@@ -1,6 +1,6 @@
 import {
-  createDonationModalHandler,
+  donationFormModalHandler,
   closeDonationModalHandler,
 } from '../../../handlers/donationButtons.js';
 
-export default [createDonationModalHandler, closeDonationModalHandler];
+export default [donationFormModalHandler, closeDonationModalHandler];
