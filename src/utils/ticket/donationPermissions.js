@@ -1,6 +1,6 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { getGuildConfig } from '../../services/config/guildConfig.js';
-import { getTicketData } from '../database.js';
+import { getDonationTicketData } from '../database.js';
 
 export async function getDonationPermissionContext({ client, interaction }) {
   const guildId = interaction.guildId;
@@ -8,7 +8,7 @@ export async function getDonationPermissionContext({ client, interaction }) {
 
   const [config, ticketData] = await Promise.all([
     getGuildConfig(client, guildId),
-    getTicketData(guildId, channelId)
+    getDonationTicketData(guildId, channelId)
   ]);
 
   const hasManageChannels = interaction.member.permissions.has(PermissionFlagsBits.ManageChannels);
