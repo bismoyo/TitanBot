@@ -510,7 +510,7 @@ const createDonationHandler = {
         await setChannelStatusLight(channel, 'unpaid');
         const staffMention = config.donationStaffRoleId ? ` <@&${config.donationStaffRoleId}>` : '';
 
-       const welcomeEmbed = applyServerBranding(createEmbed({
+        const welcomeEmbed = applyServerBranding(createEmbed({
           title: 'Donation Ticket',
           description: [
             'Welcome! Before your donation is processed:',
@@ -692,8 +692,7 @@ const donationFormModalHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
+      await interaction.deferUpdate();
 
       const ign = interaction.fields.getTextInputValue('ign').trim();
       const packageAmount = interaction.fields.getTextInputValue('package_amount').trim();
@@ -712,7 +711,7 @@ const donationFormModalHandler = {
       await setChannelStatusLight(interaction.channel, 'unpaid');
 
       const cardEmbed = applyServerBranding(createEmbed({
-        title: 'Donation Ticket Card',
+        title: 'Order Form Received',
         description: `Donor: ${interaction.user}\nPlease click **QRIS** or **PayPal** below to choose your payment method, then press **Confirm Donation**.`,
         color: '#57F287',
         fields: [
@@ -727,16 +726,6 @@ const donationFormModalHandler = {
       await interaction.channel.send({
         embeds: [cardEmbed],
         components: [buildPaymentSelectionRow(welcomeMessageId)],
-      });
-
-      const submittedEmbed = applyServerBranding(
-        successEmbed('Form Submitted', 'Please click **QRIS** or **PayPal** on the donation ticket card, then press **Confirm Donation**.'),
-        interaction.guild,
-        '#57F287'
-      );
-
-      await interaction.editReply({
-        embeds: [submittedEmbed],
       });
     } catch (error) {
       logger.error('Error submitting donation form modal:', error);
@@ -1016,7 +1005,7 @@ const donationOrderClaimHandler = {
       await interaction.editReply({
         embeds: [
           applyServerBranding(
-            successEmbed('Order Claimed', 'Kamu telah meng-claim donasi ini. Status channel diperbarui menjadi **On Process**.'),
+            successEmbed('Order Claimed', 'Kamu telah meng-claim donasi ini. Status channel diperbarui menjadi **ON PROCESS**.'),
             interaction.guild,
             '#FEE75C'
           ),
