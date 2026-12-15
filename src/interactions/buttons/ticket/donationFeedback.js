@@ -1,5 +1,5 @@
 import { EmbedBuilder, ModalBuilder, ActionRowBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
-import { getTicketData, saveTicketData } from '../../../utils/database.js';
+import { getDonationTicketData, saveDonationTicketData } from '../../../utils/database.js';
 import { logger } from '../../../utils/logger.js';
 import { getColor } from '../../../config/bot.js';
 import { logDonationFeedback } from '../../../utils/ticket/donationLogging.js';
@@ -41,7 +41,7 @@ const feedbackHandler = {
 
         let ticketData;
         try {
-            ticketData = await getTicketData(guildId, channelId);
+            ticketData = await getDonationTicketData(guildId, channelId);
         } catch (err) {
             logger.warn('donationFeedback: failed to load ticket data', { guildId, channelId, error: err.message });
         }
@@ -93,7 +93,7 @@ const feedbackHandler = {
                 rating,
                 submittedAt: new Date().toISOString(),
             };
-            await saveTicketData(guildId, channelId, ticketData);
+            await saveDonationTicketData(guildId, channelId, ticketData);
         } catch (err) {
             logger.error('donationFeedback: failed to save feedback', { guildId, channelId, rating, error: err.message });
         }
