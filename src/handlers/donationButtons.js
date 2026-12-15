@@ -83,10 +83,15 @@ function buildWelcomeActionRow({ formSubmitted = false } = {}) {
       .setLabel(formSubmitted ? 'Form Submitted' : 'Fill Donation Form')
       .setStyle(ButtonStyle.Primary)
       .setDisabled(formSubmitted),
+    new ButtonBuilder()
+      .setCustomId('donation_close')
+      .setLabel('Close')
+      .setStyle(ButtonStyle.Danger)
+      .setEmoji('🔒'),
   );
 }
 
-// 1. Panel button click -> Directly create donation channel & send instruction message
+// 1. Panel button click -> Directly create donation channel & send instruction embed
 const createDonationHandler = {
   name: 'create_donation',
   async execute(interaction, client) {
@@ -126,16 +131,22 @@ const createDonationHandler = {
       if (channel) {
         const staffMention = config.donationStaffRoleId ? ` <@&${config.donationStaffRoleId}>` : '';
 
-        const welcomeText = [
-          `${interaction.user}${staffMention}`,
-          'Welcome! Before your donation is processed:',
-          '1. Read **Terms & Conditions**, then press **I Agree**.',
-          '2. Press **Fill Donation Form** and complete the required details.',
-          '3. Review your details and total, then press **Confirm Donation** on the ticket card.',
-        ].join('\n');
+        const welcomeEmbed = createEmbed({
+          title: '💎 Donation Ticket',
+          description: [
+            'Welcome! Before your donation is processed:',
+            '',
+            '1. Read **Terms & Conditions**, then press **I Agree**.',
+            '2. Press **Fill Donation Form** and complete the required details.',
+            '3. Review your details and total, then press **Confirm Donation** on the ticket card.',
+          ].join('\n'),
+          color: '#5865F2',
+          footer: { text: `Donor: ${interaction.user.tag}` },
+        });
 
         await channel.send({
-          content: welcomeText,
+          content: `${interaction.user}${staffMention}`,
+          embeds: [welcomeEmbed],
           components: [buildWelcomeActionRow({ formSubmitted: false })],
           allowedMentions: config.donationStaffRoleId
             ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
