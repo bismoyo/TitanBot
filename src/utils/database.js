@@ -60,6 +60,18 @@ export {
     getGuildTicketStats,
 } from './database/tickets.js';
 
+export {
+    getDonationTicketKey,
+    getDonationTicketCounterKey,
+    getDonationTicketData,
+    getOpenDonationCountForUser,
+    saveDonationTicketData,
+    deleteDonationTicketData,
+    getDonationTicketCounter,
+    incrementDonationTicketCounter,
+    getGuildDonationStats,
+} from './database/donation.js';
+
 import { db, getFromDb, setInDb } from './database/wrapper.js';
 import {
     getGuildConfigKey,
@@ -121,9 +133,6 @@ export function unwrapReplitData(data) {
     }
     return data;
 }
-
-// Guild config access: import from services/config/guildConfig.js only.
-// Low-level storage lives in ./database/guildConfigStorage.js
 
 export { pgDb };
 
@@ -574,7 +583,7 @@ export async function getLeaderboard(client, guildId, limit = 10) {
                     xp: unwrapped.xp || 0,
                     level: unwrapped.level || 0,
                     totalXp: unwrapped.totalXp || 0,
-rank: 0
+                    rank: 0
                 };
             } catch (error) {
                 logger.error(`Error processing leaderboard key ${key}:`, error);
@@ -856,7 +865,7 @@ export async function createApplication(client, application) {
     const newApplication = {
         ...application,
         id: applicationId,
-status: 'pending',
+        status: 'pending',
         createdAt: Date.now(),
         updatedAt: Date.now(),
         reviewedBy: null,
@@ -1186,7 +1195,7 @@ export function formatChannelName(template, variables) {
     }
     
     formatted = formatted.replace(/[^\w\s-]/g, '').trim();
-formatted = formatted.substring(0, 100);
+    formatted = formatted.substring(0, 100);
     
     return formatted || 'Voice Channel';
 }
