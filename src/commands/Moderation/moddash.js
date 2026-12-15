@@ -115,59 +115,63 @@ function parseUserIdsList(raw) {
 
 function buildModDashboardPayload(guild, channel, statusNote = null) {
     const locked = isChannelLockedForEveryone(guild, channel);
-    const lockStatusLabel = locked ? '🟢 Lock: Enable (Terkunci)' : '⚪ Lock: Disable (Terbuka)';
+    const lockStatusLabel = locked ? '🔒 Lock: Enable (Terkunci)' : '🔓 Lock: Disable (Terbuka)';
 
     const embed = new EmbedBuilder()
         .setTitle('🛡️ Moderation Dashboard')
         .setDescription(
-            `Panel kontrol moderasi full-button untuk **${guild.name}**.\n` +
-            `**Status Channel Ini:** ${lockStatusLabel}` +
-            (statusNote ? `\n**Aktivitas Terakhir:** ${statusNote}` : '')
+            `Panel kontrol moderasi untuk **${guild.name}**\n` +
+            `• **Channel:** ${channel ? `<#${channel.id}>` : '-'}\n` +
+            `• **Status Lock:** ${lockStatusLabel}` +
+            (statusNote ? `\n• **Terakhir:** ${statusNote}` : '')
         )
         .setColor(MOD_PANEL_COLOR)
         .addFields(
-            { name: 'Baris 1 • Utama', value: '`Ban` • `Kick` • `DM` • `Purge`', inline: false },
-            { name: 'Baris 2 • Channel & Mute', value: '`Say` • `Lock Toggle` • `Untimeout`', inline: false },
-            { name: 'Baris 3 • Warn & Notes', value: '`Warn` • `Warnings` • `Note +` • `Note View`', inline: false },
-            { name: 'Baris 4 • Mass & Riwayat', value: '`Unban` • `Masskick` • `Massban` • `Cases`', inline: false },
+            { name: 'Member', value: '`Ban` • `Kick` • `Unban` • `Untimeout` • `DM`', inline: false },
+            { name: 'Channel', value: '`Lock Toggle` • `Purge` • `Say`', inline: false },
+            { name: 'Catatan & Riwayat', value: '`Warn` • `Warnings` • `Note +` • `Note View` • `Cases`', inline: false },
+            { name: 'Mass Action', value: '`Masskick` • `Massban`', inline: false },
         )
-        .setFooter({ text: 'Dashboard aktif selama 10 menit' })
+        .setFooter({ text: 'Sesi dashboard aktif 10 menit' })
         .setTimestamp();
 
     const row1 = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`mod_btn_ban_${guild.id}`).setLabel('Ban').setEmoji('🔨').setStyle(ButtonStyle.Danger),
         new ButtonBuilder().setCustomId(`mod_btn_kick_${guild.id}`).setLabel('Kick').setEmoji('👢').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(`mod_btn_dm_${guild.id}`).setLabel('DM').setEmoji('✉️').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`mod_btn_purge_${guild.id}`).setLabel('Purge').setEmoji('🧹').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`mod_btn_unban_${guild.id}`).setLabel('Unban').setEmoji('♻️').setStyle(ButtonStyle.Success),
     );
 
     const row2 = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`mod_btn_say_${guild.id}`).setLabel('Say').setEmoji('📢').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
             .setCustomId(`mod_btn_lock_toggle_${guild.id}`)
             .setLabel(locked ? 'Lock: Enable' : 'Lock: Disable')
             .setEmoji(locked ? '🔒' : '🔓')
             .setStyle(locked ? ButtonStyle.Success : ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`mod_btn_untimeout_${guild.id}`).setLabel('Untimeout').setEmoji('⏱️').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`mod_btn_purge_${guild.id}`).setLabel('Purge').setEmoji('🧹').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`mod_btn_say_${guild.id}`).setLabel('Say').setEmoji('📢').setStyle(ButtonStyle.Secondary),
     );
 
     const row3 = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`mod_btn_warn_${guild.id}`).setLabel('Warn').setEmoji('⚠️').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`mod_btn_warnings_${guild.id}`).setLabel('Warnings').setEmoji('📋').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`mod_btn_note_add_${guild.id}`).setLabel('Note +').setEmoji('📝').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`mod_btn_note_view_${guild.id}`).setLabel('Note View').setEmoji('🗂️').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`mod_btn_warnings_${guild.id}`).setLabel('Warns').setEmoji('📋').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`mod_btn_untimeout_${guild.id}`).setLabel('Untimeout').setEmoji('⏱️').setStyle(ButtonStyle.Secondary),
     );
 
     const row4 = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`mod_btn_unban_${guild.id}`).setLabel('Unban').setEmoji('♻️').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`mod_btn_note_add_${guild.id}`).setLabel('Note +').setEmoji('📝').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`mod_btn_note_view_${guild.id}`).setLabel('Notes').setEmoji('🗂️').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`mod_btn_cases_${guild.id}`).setLabel('Cases').setEmoji('📁').setStyle(ButtonStyle.Secondary),
+    );
+
+    const row5 = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`mod_btn_dm_${guild.id}`).setLabel('DM').setEmoji('✉️').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId(`mod_btn_masskick_${guild.id}`).setLabel('Masskick').setEmoji('🚨').setStyle(ButtonStyle.Danger),
         new ButtonBuilder().setCustomId(`mod_btn_massban_${guild.id}`).setLabel('Massban').setEmoji('⛔').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(`mod_btn_cases_${guild.id}`).setLabel('Cases').setEmoji('📁').setStyle(ButtonStyle.Secondary),
     );
 
     return {
         embeds: [embed],
-        components: [row1, row2, row3, row4],
+        components: [row1, row2, row3, row4, row5],
     };
 }
 
