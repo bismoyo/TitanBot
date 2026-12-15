@@ -373,7 +373,7 @@ function buildStaffProcessRow({ claimed = false, completed = false } = {}) {
     new ButtonBuilder()
       .setCustomId('donation_order_claim')
       .setLabel(claimed ? 'Claimed' : 'Claim')
-      .setStyle(ButtonStyle.Secondary)
+      .setStyle(ButtonStyle.Danger)
       .setDisabled(claimed || completed),
     new ButtonBuilder()
       .setCustomId('donation_order_complete')
@@ -885,10 +885,11 @@ const donationOrderClaimHandler = {
   async execute(interaction, client) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
-      await assertDonationPermission(interaction, client, 'claim donation processing', {}, 2000);
 
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
+
+      await assertDonationPermission(interaction, client, 'claim donation processing', {}, 2000);
 
       const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId);
       if (ticketData) {
@@ -950,10 +951,11 @@ const donationOrderCompleteHandler = {
   async execute(interaction, client) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
-      await assertDonationPermission(interaction, client, 'complete donation processing', {}, 2000);
 
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
+
+      await assertDonationPermission(interaction, client, 'complete donation processing', {}, 2000);
 
       const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId);
       if (ticketData) {
