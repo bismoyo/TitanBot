@@ -176,19 +176,17 @@ const donationTermsHandler = {
       if (!(await ensureGuildContext(interaction))) return;
 
       const config = await getGuildConfig(client, interaction.guildId);
-      const customTerms = config.ticketAutoMsgDonation?.trim();
+      const customTerms = (config.donationTermsMessage || config.ticketAutoMsgDonation)?.trim();
 
       const termsEmbed = createEmbed({
-        title: '📜 Donation Terms & Conditions',
+        title: 'Terms & Conditions',
         description: customTerms || [
-          'Please read and understand the following terms before proceeding with your donation:',
+          '📋 **TERMS & CONDITIONS — DONATION**',
           '',
-          '1. **Voluntary Contribution:** All donations are voluntary to support server maintenance and development.',
-          '2. **Non-Refundable:** Processed donations are strictly non-refundable under any circumstances.',
-          '3. **Accurate Details:** Make sure your **In-Game Name (IGN) / Account ID** and selected donation package are accurate.',
-          '4. **Official Channels Only:** Only send payments through official methods provided by our Admin/Staff in this ticket.',
-          '',
-          '*By pressing **I Agree** below, you confirm that you have read and agreed to all terms above.*',
+          '1. All donations are voluntary to support server maintenance and development.',
+          '2. Processed donations are non-refundable.',
+          '3. Ensure your In-Game Name (IGN) / Account ID and package details are correct.',
+          '4. Only transfer to official payment channels provided in this ticket.',
         ].join('\n'),
         color: '#F1C40F',
       });
