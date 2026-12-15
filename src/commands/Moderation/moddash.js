@@ -1,4 +1,4 @@
-limport crypto from 'node:crypto';
+import crypto from 'node:crypto';
 import {
     SlashCommandBuilder,
     PermissionFlagsBits,
