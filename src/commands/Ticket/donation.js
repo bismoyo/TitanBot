@@ -10,6 +10,9 @@ export default {
         .setDescription('Manage the donation ticket system')
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
         .addSubcommand(sub =>
+            sub.setName('donation_setup')
+                .setDescription('Set up the donation ticket panel and channels'))
+        .addSubcommand(sub =>
             sub.setName('dashboard')
                 .setDescription('Open the interactive donation ticket configuration dashboard')),
 
@@ -35,7 +38,7 @@ export default {
                 return;
             }
 
-            if (subcommand === 'dashboard') {
+            if (subcommand === 'donation_setup' || subcommand === 'dashboard') {
                 const { default: dashboardModule } = await import('./modules/donation_dashboard.js');
                 await dashboardModule.execute(interaction, config, client);
             }
