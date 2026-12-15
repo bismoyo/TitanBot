@@ -17,106 +17,127 @@ import { successEmbed, errorEmbed, infoEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 
-const PANEL_COLOR = '#2b2d31';
-const ACCENT_COLOR = '#6d5dfc';
-const INVOICE_COLOR = '#e67e22';
+// ============================================================================
+// PUSAT KONFIGURASI CEPAT (SILAKAN EDIT BAGIAN INI SESUAI KEBUTUHAN)
+// ============================================================================
+const DONATION_CONFIG = {
+    panelTitle: '👑 DONATION CENTER',
+    panelSubtitle: 'Dukungan Resmi & Paket Donasi Komunitas',
+    panelColor: '#2b2d31',
+    accentColor: '#6d5dfc',
+    invoiceColor: '#e67e22',
+    defaultBannerUrl: '', // Isi URL https://... jika ingin banner default
+    defaultQrisUrl: '',   // Isi URL https://... jika ingin QRIS default
+    invoiceDurationMinutes: 15,
 
-const DONATION_CATEGORIES = [
-    {
-        label: 'Paket Donasi Server',
-        value: 'cat_server_pack',
-        description: 'Dukungan operasional server, hosting & event komunitas',
-        emoji: '💎',
-    },
-    {
-        label: 'In-Game / VIP Reward',
-        value: 'cat_vip_reward',
-        description: 'Apresiasi donasi dengan benefit role / reward khusus',
-        emoji: '👑',
-    },
-    {
-        label: 'Custom / Nominal Bebas',
-        value: 'cat_custom_amount',
-        description: 'Isi nominal donasi dan catatan sesuai kebutuhan',
-        emoji: '🎟️',
-    },
-];
-
-const DONATION_TIERS_BY_CATEGORY = {
-    cat_server_pack: [
+    categories: [
         {
-            label: 'SUPPORTER PACK — Rp 25.000',
-            value: 'tier_supporter_25k',
-            description: 'Dukungan dasar server • 30 Hari',
-            emoji: '🔹',
-            priceText: 'Rp 25.000',
-            stockText: 'Tersedia',
-            benefit: 'Role Supporter + Akses status apresiasi di server',
-            warranty: '30 Hari sesuai masa aktif paket',
+            label: 'Paket Donasi Server',
+            value: 'cat_server_pack',
+            description: 'Dukungan operasional server, hosting & event komunitas',
+            emoji: '💎',
         },
         {
-            label: 'GUARDIAN PACK — Rp 50.000',
-            value: 'tier_guardian_50k',
-            description: 'Dukungan menengah + prioritas event • 30 Hari',
-            emoji: '💠',
-            priceText: 'Rp 50.000',
-            stockText: 'Tersedia',
-            benefit: 'Role Guardian + Priority akses event & voice',
-            warranty: '30 Hari sesuai masa aktif paket',
-        },
-        {
-            label: 'CHAMPION PACK — Rp 100.000',
-            value: 'tier_champion_100k',
-            description: 'Dukungan penuh + badge khusus • 30 Hari',
+            label: 'In-Game / VIP Reward',
+            value: 'cat_vip_reward',
+            description: 'Apresiasi donasi dengan benefit role / reward khusus',
             emoji: '👑',
-            priceText: 'Rp 100.000',
-            stockText: 'Tersedia',
-            benefit: 'Role Champion + Badge eksklusif + Prioritas support',
-            warranty: '30 Hari sesuai masa aktif paket',
+        },
+        {
+            label: 'Custom / Nominal Bebas',
+            value: 'cat_custom_amount',
+            description: 'Isi nominal donasi dan catatan sesuai kebutuhan',
+            emoji: '🎟️',
         },
     ],
-    cat_vip_reward: [
-        {
-            label: 'VIP BRONZE — Rp 35.000',
-            value: 'tier_vip_bronze',
-            description: 'Reward apresiasi Bronze • 30 Hari',
-            emoji: '🥉',
-            priceText: 'Rp 35.000',
-            stockText: 'Tersedia',
-            benefit: 'Benefit VIP Bronze sesuai ketentuan server',
-            warranty: '30 Hari setelah konfirmasi staff',
-        },
-        {
-            label: 'VIP GOLD — Rp 75.000',
-            value: 'tier_vip_gold',
-            description: 'Reward apresiasi Gold • 30 Hari',
-            emoji: '🥇',
-            priceText: 'Rp 75.000',
-            stockText: 'Tersedia',
-            benefit: 'Benefit VIP Gold + jalur konfirmasi cepat',
-            warranty: '30 Hari setelah konfirmasi staff',
-        },
-    ],
-    cat_custom_amount: [
-        {
-            label: 'CUSTOM DONATION (ISI FORMULIR)',
-            value: 'tier_custom_form',
-            description: 'Tentukan sendiri nominal & catatan donasi',
-            emoji: '✍️',
-            priceText: 'Menyesuaikan',
-            stockText: 'Bebas',
-            benefit: 'Nominal & reward disesuaikan melalui formulir donasi',
-            warranty: 'Diisi admin setelah konfirmasi selesai',
-        },
+
+    tiersByCategory: {
+        cat_server_pack: [
+            {
+                label: 'SUPPORTER PACK — Rp 25.000',
+                value: 'tier_supporter_25k',
+                description: 'Dukungan dasar server • 30 Hari',
+                emoji: '🔹',
+                priceText: 'Rp 25.000',
+                stockText: 'Tersedia',
+                benefit: 'Role Supporter + Akses status apresiasi di server',
+                warranty: '30 Hari sesuai masa aktif paket',
+            },
+            {
+                label: 'GUARDIAN PACK — Rp 50.000',
+                value: 'tier_guardian_50k',
+                description: 'Dukungan menengah + prioritas event • 30 Hari',
+                emoji: '💠',
+                priceText: 'Rp 50.000',
+                stockText: 'Tersedia',
+                benefit: 'Role Guardian + Priority akses event & voice',
+                warranty: '30 Hari sesuai masa aktif paket',
+            },
+            {
+                label: 'CHAMPION PACK — Rp 100.000',
+                value: 'tier_champion_100k',
+                description: 'Dukungan penuh + badge khusus • 30 Hari',
+                emoji: '👑',
+                priceText: 'Rp 100.000',
+                stockText: 'Tersedia',
+                benefit: 'Role Champion + Badge eksklusif + Prioritas support',
+                warranty: '30 Hari sesuai masa aktif paket',
+            },
+        ],
+        cat_vip_reward: [
+            {
+                label: 'VIP BRONZE — Rp 35.000',
+                value: 'tier_vip_bronze',
+                description: 'Reward apresiasi Bronze • 30 Hari',
+                emoji: '🥉',
+                priceText: 'Rp 35.000',
+                stockText: 'Tersedia',
+                benefit: 'Benefit VIP Bronze sesuai ketentuan server',
+                warranty: '30 Hari setelah konfirmasi staff',
+            },
+            {
+                label: 'VIP GOLD — Rp 75.000',
+                value: 'tier_vip_gold',
+                description: 'Reward apresiasi Gold • 30 Hari',
+                emoji: '🥇',
+                priceText: 'Rp 75.000',
+                stockText: 'Tersedia',
+                benefit: 'Benefit VIP Gold + jalur konfirmasi cepat',
+                warranty: '30 Hari setelah konfirmasi staff',
+            },
+        ],
+        cat_custom_amount: [
+            {
+                label: 'CUSTOM DONATION (ISI FORMULIR)',
+                value: 'tier_custom_form',
+                description: 'Tentukan sendiri nominal & catatan donasi',
+                emoji: '✍️',
+                priceText: 'Menyesuaikan',
+                stockText: 'Bebas',
+                benefit: 'Nominal & reward disesuaikan melalui formulir donasi',
+                warranty: 'Diisi admin setelah konfirmasi selesai',
+            },
+        ],
+    },
+
+    termsLines: [
+        '1. Pastikan Nickname/IGN, ID akun, dan catatan yang diisi pada formulir sudah benar.',
+        '2. Harap menyetujui Syarat & Ketentuan sebelum melanjutkan pengisian formulir dan konfirmasi.',
+        '3. Lampirkan bukti transfer yang jelas di dalam tiket apabila diperlukan verifikasi manual.',
+        '4. Donasi yang sudah diproses mengikuti ketentuan benefit dan masa aktif paket yang dipilih.',
+        '5. Dilarang melakukan spam tombol atau tindakan yang melanggar aturan server.',
+        '6. Masa aktif / benefit dihitung setelah konfirmasi admin atau pembayaran terverifikasi.',
+        '7. Proses verifikasi dilakukan sesuai antrean; harap tunggu konfirmasi staff.',
     ],
 };
+// ============================================================================
 
 function findTierByValue(tierValue) {
-    for (const group of Object.values(DONATION_TIERS_BY_CATEGORY)) {
+    for (const group of Object.values(DONATION_CONFIG.tiersByCategory)) {
         const found = group.find(item => item.value === tierValue);
         if (found) return found;
     }
-    return DONATION_TIERS_BY_CATEGORY.cat_server_pack[0];
+    return DONATION_CONFIG.tiersByCategory.cat_server_pack[0];
 }
 
 function sanitizeChannelSlug(name) {
@@ -133,21 +154,22 @@ function getTicketStateKey(channelId) {
 }
 
 function buildPublicPanelPayload(guild, bannerUrl = null) {
+    const resolvedBanner = bannerUrl || DONATION_CONFIG.defaultBannerUrl || null;
     const embed = new EmbedBuilder()
-        .setTitle('👑 DONATION CENTER')
+        .setTitle(DONATION_CONFIG.panelTitle)
         .setDescription(
-            '**Dukungan Resmi & Paket Donasi Komunitas**\n\n' +
+            `**${DONATION_CONFIG.panelSubtitle}**\n\n` +
             '🇮🇩 Pilih bahasa untuk membuka menu donasi.\n' +
             '🇬🇧 Choose your language to open the donation menu.'
         )
-        .setColor(PANEL_COLOR)
+        .setColor(DONATION_CONFIG.panelColor)
         .setFooter({
             text: `${guild.name} • Donation Tickets`,
             iconURL: guild.iconURL({ extension: 'png', size: 128 }) || undefined,
         });
 
-    if (bannerUrl && /^https?:\/\//i.test(bannerUrl)) {
-        embed.setImage(bannerUrl);
+    if (resolvedBanner && /^https?:\/\//i.test(resolvedBanner)) {
+        embed.setImage(resolvedBanner);
     }
 
     const row = new ActionRowBuilder().addComponents(
@@ -168,7 +190,7 @@ function buildPublicPanelPayload(guild, bannerUrl = null) {
 
 function buildInteractiveSelectorPayload(guild, lang = 'id', selectedCategory = 'cat_server_pack', selectedTier = null) {
     const isEn = lang === 'en';
-    const tiers = DONATION_TIERS_BY_CATEGORY[selectedCategory] || DONATION_TIERS_BY_CATEGORY.cat_server_pack;
+    const tiers = DONATION_CONFIG.tiersByCategory[selectedCategory] || DONATION_CONFIG.tiersByCategory.cat_server_pack;
 
     const embed = new EmbedBuilder()
         .setTitle('DONATION TICKETS')
@@ -177,7 +199,7 @@ function buildInteractiveSelectorPayload(guild, lang = 'id', selectedCategory = 
                 ? 'Select a category or donation package to open a private ticket. Details, terms, and donation form are shown inside the ticket.\n\n**Page 1/1**'
                 : 'Pilih paket atau kategori untuk membuka tiket privat. Detail, syarat, dan formulir donasi ditampilkan di dalam tiket.\n\n**Halaman 1/1**'
         )
-        .setColor(ACCENT_COLOR)
+        .setColor(DONATION_CONFIG.accentColor)
         .setThumbnail(guild.iconURL({ extension: 'png', size: 256 }) || null)
         .setFooter({ text: `${guild.name} • Private Donation Ticket` });
 
@@ -185,7 +207,7 @@ function buildInteractiveSelectorPayload(guild, lang = 'id', selectedCategory = 
         .setCustomId(`donticket_cat_${guild.id}_${lang}`)
         .setPlaceholder(isEn ? '📂 Choose Category' : '📂 Pilih Kategori')
         .addOptions(
-            DONATION_CATEGORIES.map(c => ({
+            DONATION_CONFIG.categories.map(c => ({
                 label: c.label,
                 value: c.value,
                 description: c.description,
@@ -230,11 +252,11 @@ function buildInteractiveSelectorPayload(guild, lang = 'id', selectedCategory = 
 
 function buildTicketMainEmbed(guild, state) {
     const tier = findTierByValue(state.tierValue);
-    const categoryMeta = DONATION_CATEGORIES.find(c => c.value === state.categoryValue) || DONATION_CATEGORIES[0];
+    const categoryMeta = DONATION_CONFIG.categories.find(c => c.value === state.categoryValue) || DONATION_CONFIG.categories[0];
 
     return new EmbedBuilder()
         .setTitle(tier.label)
-        .setColor(ACCENT_COLOR)
+        .setColor(DONATION_CONFIG.accentColor)
         .setThumbnail(guild.iconURL({ extension: 'png', size: 256 }) || null)
         .addFields(
             { name: 'Kategori', value: categoryMeta.label.toUpperCase(), inline: false },
@@ -245,8 +267,8 @@ function buildTicketMainEmbed(guild, state) {
                 value:
                     `${tier.emoji} **${tier.label}**\n` +
                     `${tier.benefit}\n\n` +
-                    'Pesanan/donasi diproses dan diverifikasi oleh tim admin.\n\n' +
-                    '**Cara memesan / donasi:**\n' +
+                    'Donasi diproses dan diverifikasi oleh tim admin.\n\n' +
+                    '**Cara melakukan donasi:**\n' +
                     '1. Baca dan setujui Syarat & Ketentuan.\n' +
                     '2. Isi formulir dengan Nickname/IGN & metode pembayaran.\n' +
                     '3. Periksa data lalu tekan Konfirmasi Donasi.\n' +
@@ -293,17 +315,10 @@ function buildTicketMainButtons(state) {
 function buildTermsEmbed() {
     return new EmbedBuilder()
         .setTitle('Syarat & Ketentuan')
-        .setColor(ACCENT_COLOR)
+        .setColor(DONATION_CONFIG.accentColor)
         .addFields({
             name: '📜 SYARAT & KETENTUAN — DONASI',
-            value:
-                '1. Pastikan Nickname/IGN, ID akun, dan catatan yang diisi pada formulir sudah benar.\n' +
-                '2. Harap menyetujui Syarat & Ketentuan sebelum melanjutkan pengisian formulir dan konfirmasi.\n' +
-                '3. Lampirkan bukti transfer yang jelas di dalam tiket apabila diperlukan verifikasi manual.\n' +
-                '4. Donasi yang sudah diproses mengikuti ketentuan benefit dan masa aktif paket yang dipilih.\n' +
-                '5. Dilarang melakukan spam tombol atau tindakan yang melanggar aturan server.\n' +
-                '6. Masa aktif / benefit dihitung setelah konfirmasi admin atau pembayaran terverifikasi.\n' +
-                '7. Proses verifikasi dilakukan sesuai antrean; harap tunggu konfirmasi staff.',
+            value: DONATION_CONFIG.termsLines.join('\n'),
             inline: false,
         });
 }
@@ -325,11 +340,14 @@ function buildFormSummaryEmbed(userTag, state) {
 function buildInvoiceEmbed(userTag, state, qrisUrl = null) {
     const tier = findTierByValue(state.tierValue);
     const totalLabel = state.customAmountText || tier.priceText;
-    const expireTime = new Date(Date.now() + 15 * 60 * 1000).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
+    const resolvedQris = qrisUrl || DONATION_CONFIG.defaultQrisUrl || null;
+    const expireTime = new Date(
+        Date.now() + (DONATION_CONFIG.invoiceDurationMinutes || 15) * 60 * 1000
+    ).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
 
     const embed = new EmbedBuilder()
         .setTitle('🟠 Menunggu pembayaran')
-        .setColor(INVOICE_COLOR)
+        .setColor(DONATION_CONFIG.invoiceColor)
         .addFields(
             { name: 'Order ID', value: `DN-${state.ticketUuid}`, inline: false },
             { name: 'Donatur', value: userTag, inline: false },
@@ -348,8 +366,8 @@ function buildInvoiceEmbed(userTag, state, qrisUrl = null) {
             },
         );
 
-    if (qrisUrl && /^https?:\/\//i.test(qrisUrl)) {
-        embed.setImage(qrisUrl);
+    if (resolvedQris && /^https?:\/\//i.test(resolvedQris)) {
+        embed.setImage(resolvedQris);
     }
 
     return embed;
@@ -388,7 +406,7 @@ function buildInvoiceButtons(ticketId) {
 export default {
     data: new SlashCommandBuilder()
         .setName('donationticket')
-        .setDescription('Kirim panel Donation Ticket bergaya interaktif ke channel')
+        .setDescription('Kirim & atur panel Donation Ticket interaktif')
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addChannelOption(option =>
             option
@@ -413,13 +431,13 @@ export default {
         .addStringOption(option =>
             option
                 .setName('banner_url')
-                .setDescription('URL gambar banner untuk panel utama (opsional)')
+                .setDescription('URL gambar banner untuk panel utama (kosongkan untuk pakai config/lama)')
                 .setRequired(false)
         )
         .addStringOption(option =>
             option
                 .setName('qris_url')
-                .setDescription('URL gambar QRIS untuk kartu pembayaran tiket (opsional)')
+                .setDescription('URL gambar QRIS untuk kartu pembayaran tiket (kosongkan untuk pakai config/lama)')
                 .setRequired(false)
         ),
 
@@ -455,10 +473,10 @@ export default {
         const dbKey = `donation_ticket_cfg:${guild.id}`;
         const existingCfg = (await interaction.client.db?.get?.(dbKey).catch(() => null)) || {};
         const nextCfg = {
-            staffRoleId: staffRole?.id || existingCfg.staffRoleId || null,
-            ticketCategoryId: ticketCategory?.id || existingCfg.ticketCategoryId || null,
-            bannerUrl: bannerUrl || existingCfg.bannerUrl || null,
-            qrisUrl: qrisUrl || existingCfg.qrisUrl || null,
+            staffRoleId: staffRole?.id ?? existingCfg.staffRoleId ?? null,
+            ticketCategoryId: ticketCategory?.id ?? existingCfg.ticketCategoryId ?? null,
+            bannerUrl: bannerUrl ?? existingCfg.bannerUrl ?? null,
+            qrisUrl: qrisUrl ?? existingCfg.qrisUrl ?? null,
         };
         await interaction.client.db?.set?.(dbKey, nextCfg).catch(() => {});
 
@@ -469,8 +487,10 @@ export default {
                 successEmbed(
                     'Panel Donation Ticket Terkirim',
                     `Panel utama telah dikirim ke ${targetChannel}.\n` +
-                    `• **Kategori Tiket:** ${ticketCategory ? `<#${ticketCategory.id}>` : 'Otomatis di root server'}\n` +
-                    `• **Staff Role:** ${staffRole ? `<@&${staffRole.id}>` : 'Tidak diatur'}`
+                    `• **Kategori Tiket:** ${nextCfg.ticketCategoryId ? `<#${nextCfg.ticketCategoryId}>` : 'Otomatis di root server'}\n` +
+                    `• **Staff Role:** ${nextCfg.staffRoleId ? `<@&${nextCfg.staffRoleId}>` : 'Tidak diatur'}\n` +
+                    `• **Banner URL:** ${nextCfg.bannerUrl ? 'Tersimpan' : 'Default'}\n` +
+                    `• **QRIS URL:** ${nextCfg.qrisUrl ? 'Tersimpan' : 'Default'}`
                 ),
             ],
         });
@@ -872,7 +892,7 @@ export default {
                 });
 
                 const welcomeGuide = new EmbedBuilder()
-                    .setColor(ACCENT_COLOR)
+                    .setColor(DONATION_CONFIG.accentColor)
                     .setDescription(
                         `${interaction.user}\n` +
                         'Selamat datang! Sebelum donasi Anda diproses:\n' +
