@@ -139,11 +139,6 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
 
     const categoryRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-            .setCustomId('create_ticket:type:donation')
-            .setLabel(config.ticketButtonDonationLabel || 'Donation')
-            .setEmoji('💎')
-            .setStyle(ButtonStyle.Success),
-        new ButtonBuilder()
             .setCustomId('create_ticket:type:bug')
             .setLabel(config.ticketButtonBugLabel || 'Bug')
             .setEmoji('🐛')
@@ -249,10 +244,9 @@ function buildDashboardEmbed(config, guild, panelStatus = null, ticketStats = nu
     const rawMsg = config.ticketPanelMessage || 'Click the button below to create a support ticket.';
     const panelMsg = `\`${rawMsg.length > 60 ? rawMsg.substring(0, 60) + '…' : rawMsg}\``;
 
-    const btnDonation = config.ticketButtonDonationLabel || 'Donation';
     const btnBug = config.ticketButtonBugLabel || 'Bug';
     const btnCheat = config.ticketButtonCheatLabel || 'Cheat';
-    const btnLabel = `\`${btnDonation}\` • \`${btnBug}\` • \`${btnCheat}\``;
+    const btnLabel = `\`${btnBug}\` • \`${btnCheat}\``;
 
     const bannerUrlVal = isValidHttpUrl(config.ticketPanelBannerUrl)
         ? `[View Banner](${config.ticketPanelBannerUrl})`
@@ -325,17 +319,12 @@ function buildSelectMenu(guildId) {
                 .setValue('panel_web')
                 .setEmoji('🌐'),
             new StringSelectMenuOptionBuilder()
-                .setLabel('Edit Button 1 (Donation)')
-                .setDescription('Change the label of the Donation button')
-                .setValue('button_donation')
-                .setEmoji('💎'),
-            new StringSelectMenuOptionBuilder()
-                .setLabel('Edit Button 2 (Bug)')
+                .setLabel('Edit Button 1 (Bug)')
                 .setDescription('Change the label of the Bug button')
                 .setValue('button_bug')
                 .setEmoji('🐛'),
             new StringSelectMenuOptionBuilder()
-                .setLabel('Edit Button 3 (Cheat)')
+                .setLabel('Edit Button 2 (Cheat)')
                 .setDescription('Change the label of the Cheat button')
                 .setValue('button_cheat')
                 .setEmoji('🚨'),
@@ -450,9 +439,6 @@ export default {
                             break;
                         case 'panel_web':
                             await handlePanelWeb(selectInteraction, interaction, guildConfig, guildId, client);
-                            break;
-                        case 'button_donation':
-                            await handleSingleButtonLabel(selectInteraction, interaction, guildConfig, guildId, client, 'donation');
                             break;
                         case 'button_bug':
                             await handleSingleButtonLabel(selectInteraction, interaction, guildConfig, guildId, client, 'bug');
@@ -690,7 +676,6 @@ async function handlePanelWeb(selectInteraction, rootInteraction, guildConfig, g
 
 async function handleSingleButtonLabel(selectInteraction, rootInteraction, guildConfig, guildId, client, type) {
     const buttonMeta = {
-        donation: { key: 'ticketButtonDonationLabel', defaultLabel: 'Donation', title: '💎 Edit Donation Button' },
         bug: { key: 'ticketButtonBugLabel', defaultLabel: 'Bug', title: '🐛 Edit Bug Button' },
         cheat: { key: 'ticketButtonCheatLabel', defaultLabel: 'Cheat', title: '🚨 Edit Cheat Button' },
     };
@@ -1228,7 +1213,6 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
         'ticketPanelBannerUrl',
         'ticketPanelWebUrl',
         'ticketButtonLabel',
-        'ticketButtonDonationLabel',
         'ticketButtonBugLabel',
         'ticketButtonCheatLabel',
         'maxTicketsPerUser',
