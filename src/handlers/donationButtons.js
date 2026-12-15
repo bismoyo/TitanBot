@@ -167,12 +167,12 @@ async function captureChannelTranscript(channel, guild) {
 
   const messages = [...fetched.values()].reverse();
   const lines = [
-    `====================================================`,
-    `TRANSCRIPT DONATION TICKET`,
+    '====================================================',
+    'TRANSCRIPT DONATION TICKET',
     `Server  : ${guild?.name || 'RF Online : Absolute Zero'}`,
     `Channel : #${channel.name} (${channel.id})`,
     `Exported: ${new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`,
-    `====================================================`,
+    '====================================================',
     '',
   ];
 
@@ -489,8 +489,8 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
   );
 }
 
-function buildConfirmDonationRows(welcomeMessageId = '', { showCheckPayment = false } = {}) {
-  const primaryButtons = [
+function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = false } = {}) {
+  const buttons = [
     new ButtonBuilder()
       .setCustomId('donation_confirm_order')
       .setLabel('Confirm Donation')
@@ -498,7 +498,7 @@ function buildConfirmDonationRows(welcomeMessageId = '', { showCheckPayment = fa
   ];
 
   if (showCheckPayment) {
-    primaryButtons.push(
+    buttons.push(
       new ButtonBuilder()
         .setCustomId('donation_check_payment')
         .setLabel('Cek Pembayaran')
@@ -506,32 +506,18 @@ function buildConfirmDonationRows(welcomeMessageId = '', { showCheckPayment = fa
     );
   }
 
-  primaryButtons.push(
+  buttons.push(
     new ButtonBuilder()
       .setCustomId(`donation_cancel_invoice:${welcomeMessageId}`)
       .setLabel('Cancel Invoice')
       .setStyle(ButtonStyle.Danger),
-  );
-
-  const secondaryRow = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`donation_select_payment:${welcomeMessageId}:qris`)
-      .setLabel('QRIS')
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId(`donation_select_payment:${welcomeMessageId}:paypal`)
-      .setLabel('PayPal')
-      .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId(`donation_open_form:${welcomeMessageId}`)
       .setLabel('Edit Form')
       .setStyle(ButtonStyle.Secondary),
   );
 
-  return [
-    new ActionRowBuilder().addComponents(primaryButtons),
-    secondaryRow,
-  ];
+  return new ActionRowBuilder().addComponents(buttons.slice(0, 5));
 }
 
 function buildStaffProcessRow({ claimed = false, completed = false } = {}) {
@@ -622,12 +608,12 @@ const createDonationHandler = {
       await interaction.editReply({
         content: null,
         components: [],
-        embeds: [createdEmbed]
+        embeds: [createdEmbed],
       });
     } catch (error) {
       await handleInteractionError(interaction, error, { type: 'button', handler: 'donation', customId: interaction.customId });
     }
-  }
+  },
 };
 
 const donationTermsHandler = {
@@ -670,7 +656,7 @@ const donationTermsHandler = {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to display Terms & Conditions.' });
       }
     }
-  }
+  },
 };
 
 const donationTermsAgreeHandler = {
@@ -703,7 +689,7 @@ const donationTermsAgreeHandler = {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to record your agreement.' });
       }
     }
-  }
+  },
 };
 
 const openDonationFormHandler = {
@@ -764,7 +750,7 @@ const openDonationFormHandler = {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to open the donation form.' });
       }
     }
-  }
+  },
 };
 
 const donationFormModalHandler = {
@@ -819,7 +805,7 @@ const donationFormModalHandler = {
       logger.error('Error submitting donation form modal:', error);
       await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to submit donation form.' }).catch(() => {});
     }
-  }
+  },
 };
 
 const donationSelectPaymentHandler = {
@@ -908,7 +894,7 @@ const donationSelectPaymentHandler = {
       const payload = {
         embeds: [invoiceEmbed],
         files: qrAttachment ? [qrAttachment] : [],
-        components: buildConfirmDonationRows(welcomeMessageId, { showCheckPayment: methodKey === 'qris' }),
+        components: [buildConfirmDonationRow(welcomeMessageId, { showCheckPayment: methodKey === 'qris' })],
       };
 
       if (interaction.deferred) {
@@ -947,7 +933,7 @@ const donationSelectPaymentHandler = {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `Failed to update payment method: ${error.message}` });
       }
     }
-  }
+  },
 };
 
 const donationCheckPaymentHandler = {
@@ -1067,7 +1053,7 @@ const donationCheckPaymentHandler = {
         message: `Gagal mengecek status pembayaran: ${error.message}`,
       }).catch(() => {});
     }
-  }
+  },
 };
 
 const donationOrderClaimHandler = {
@@ -1134,7 +1120,7 @@ const donationOrderClaimHandler = {
         message: `Gagal meng-claim donasi: ${error.message}`,
       }).catch(() => {});
     }
-  }
+  },
 };
 
 const donationOrderCompleteHandler = {
@@ -1209,7 +1195,7 @@ const donationOrderCompleteHandler = {
         message: `Gagal menandai donasi selesai: ${error.message}`,
       }).catch(() => {});
     }
-  }
+  },
 };
 
 const donationViewTranscriptHandler = {
@@ -1245,7 +1231,7 @@ const donationViewTranscriptHandler = {
         }).catch(() => {});
       }
     }
-  }
+  },
 };
 
 const donationCancelInvoiceHandler = {
@@ -1287,7 +1273,7 @@ const donationCancelInvoiceHandler = {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to cancel invoice and close ticket channel.' });
       }
     }
-  }
+  },
 };
 
 const donationConfirmOrderHandler = {
@@ -1357,7 +1343,7 @@ const donationConfirmOrderHandler = {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to confirm donation.' });
       }
     }
-  }
+  },
 };
 
 const closeDonationHandler = {
@@ -1387,7 +1373,218 @@ const closeDonationHandler = {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Could not open donation ticket close form.' });
       }
     }
-  }
+  },
 };
 
 const closeDonationModalHandler = {
+  name: 'donation_close_modal',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'close this donation ticket', { allowTicketCreator: true }, 2000);
+      clearInvoiceExpiryTimer(interaction.channelId);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      const providedReason = interaction.fields.getTextInputValue('reason')?.trim();
+      const reason = providedReason || 'Closed via donation ticket button without a specific reason.';
+
+      await closeDonationTicket(interaction.channel, interaction.user, reason);
+      const closedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Closed', 'This donation ticket has been closed.'),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [closedEmbed] });
+    } catch (error) {
+      logger.error('Error submitting close donation modal:', error);
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while closing the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+const claimDonationHandler = {
+  name: 'donation_claim',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'claim donation tickets', {}, 2000);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      await claimDonationTicket(interaction.channel, interaction.user);
+      const claimedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Claimed', 'You have claimed this donation ticket.'),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [claimedEmbed] });
+    } catch (error) {
+      logger.error('Error claiming donation ticket:', error);
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while claiming the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+const pinDonationHandler = {
+  name: 'donation_pin',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'pin donation tickets', {}, 2000);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      const channel = interaction.channel;
+      if (!channel.parent) {
+        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'This donation ticket is not in a category.' });
+        return;
+      }
+
+      const hasPinEmoji = channel.name.startsWith('📌');
+      if (hasPinEmoji) {
+        const newName = channel.name.replace(/^📌\s*/, '');
+        await channel.edit({ name: newName, position: 999 });
+        const unpinnedEmbed = applyServerBranding(createEmbed({
+          title: 'Donation Ticket Unpinned',
+          description: 'This donation ticket has been unpinned.',
+          color: '#57F287',
+        }), interaction.guild, '#57F287');
+        await interaction.editReply({
+          embeds: [unpinnedEmbed],
+          flags: MessageFlags.Ephemeral,
+        });
+      } else {
+        const pinnedName = `📌 ${channel.name}`;
+        await channel.edit({ name: pinnedName, position: 0 });
+        const pinnedEmbed = applyServerBranding(createEmbed({
+          title: 'Donation Ticket Pinned',
+          description: 'This donation ticket has been pinned to the top of the category.',
+          color: '#57F287',
+        }), interaction.guild, '#57F287');
+        await interaction.editReply({
+          embeds: [pinnedEmbed],
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+
+      await logDonationEvent({
+        client: interaction.client,
+        guildId: interaction.guildId,
+        event: {
+          type: hasPinEmoji ? 'unpin' : 'pin',
+          ticketId: channel.id,
+          ticketNumber: channel.name.replace(/[^0-9]/g, ''),
+          userId: interaction.user.id,
+          executorId: interaction.user.id,
+          metadata: { isPinned: !hasPinEmoji },
+        },
+      });
+    } catch (error) {
+      logger.error('Error pinning/unpinning donation ticket:', error);
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to pin/unpin the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+const unclaimDonationHandler = {
+  name: 'donation_unclaim',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'unclaim donation tickets', {}, 2000);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      await unclaimDonationTicket(interaction.channel, interaction.member);
+      const unclaimedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Unclaimed', 'This donation ticket has been unclaimed.'),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [unclaimedEmbed] });
+    } catch (error) {
+      logger.error('Error unclaiming donation ticket:', error);
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while unclaiming the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+const reopenDonationHandler = {
+  name: 'donation_reopen',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'reopen donation tickets', {}, 2000);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      const { openCategoryMoveFailed } = await reopenDonationTicket(interaction.channel, interaction.member);
+      let reopenMessage = 'This donation ticket has been reopened.';
+      if (openCategoryMoveFailed) {
+        reopenMessage += ' Note: Could not move the channel back to the open donations category.';
+      }
+      const reopenedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Reopened', reopenMessage),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [reopenedEmbed] });
+    } catch (error) {
+      logger.error('Error reopening donation ticket:', error);
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while reopening the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+const deleteDonationHandler = {
+  name: 'donation_delete',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'delete donation tickets', {}, 2000);
+      clearInvoiceExpiryTimer(interaction.channelId);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      await deleteDonationTicket(interaction.channel, interaction.member);
+      const deletedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Deleted', 'This donation ticket will be deleted shortly.'),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [deletedEmbed] });
+    } catch (error) {
+      logger.error('Error deleting donation ticket:', error);
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while deleting the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+export default createDonationHandler;
+export {
+  donationTermsHandler,
+  donationTermsAgreeHandler,
+  openDonationFormHandler,
+  donationFormModalHandler,
+  donationSelectPaymentHandler,
+  donationCheckPaymentHandler,
+  donationOrderClaimHandler,
+  donationOrderCompleteHandler,
+  donationViewTranscriptHandler,
+  donationCancelInvoiceHandler,
+  donationConfirmOrderHandler,
+  closeDonationModalHandler,
+  closeDonationHandler,
+  claimDonationHandler,
+  pinDonationHandler,
+  unclaimDonationHandler,
+  reopenDonationHandler,
+  deleteDonationHandler,
+};
