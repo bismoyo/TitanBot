@@ -257,7 +257,12 @@ function formatIdr(amount) {
 
 function extractFieldValue(embed, fieldName, fallback = '-') {
   const found = embed?.fields?.find((f) => f.name === fieldName);
-  return found?.value || fallback;
+  if (!found?.value) return fallback;
+  const lines = String(found.value).split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length >= 2 && /^ign$/i.test(lines[0])) {
+    return lines.slice(1).join(' ').replace(/^`+|`+$/g, '').trim();
+  }
+  return found.value.trim();
 }
 
 function extractPayoraVisuals(payoraData = {}) {
@@ -378,7 +383,7 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
       `**Order ID / Trx ID:** \`${orderId}\``,
       '',
       '**Hello**',
-      `${interaction.user} (\`${ign}\`)`,
+      `${interaction.user}\nIGN\n\`${ign}\``,
       '',
       '**Produk / Paket**',
       `${packageText}${notes && notes !== '-' ? `\n*Catatan:* ${notes}` : ''}`,
@@ -789,7 +794,7 @@ const donationFormModalHandler = {
         description: `Hello ${interaction.user}\nPlease click **QRIS** or **PayPal** below to choose your payment method, then press **Confirm Donation**.`,
         color: '#57F287',
         fields: [
-          { name: 'In-Game Name / ID', value: ign, inline: true },
+          { name: 'In-Game Name / ID', value: `IGN\n${ign}`, inline: true },
           { name: 'Package / Total', value: packageAmount, inline: true },
           { name: 'Payment Method', value: 'Not selected yet', inline: true },
           { name: 'Notes', value: notes, inline: false },
