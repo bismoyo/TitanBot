@@ -1,4 +1,14 @@
-import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
+import {
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  AttachmentBuilder,
+  MessageFlags,
+} from 'discord.js';
+import QRCode from 'qrcode';
 import { createEmbed, successEmbed } from '../utils/embeds.js';
 import {
   createDonationTicket,
@@ -20,6 +30,13 @@ import { getDonationTicketData, saveDonationTicketData } from '../utils/database
 import { generatePayoraQris, getPayoraQrisStatus, isPayoraPaidStatus } from '../services/payoraService.js';
 
 const PAYPAL_TARGET = 'admin@domain-kamu.com'; // Ganti dengan email atau @paypal.me resmi kamu
+
+const STATUS_LIGHTS = {
+  unpaid: '🔴',
+  paid: '🟢',
+  claimed: '🟡',
+  done: '✅',
+};
 
 const agreedDonationMessages = new Set();
 const agreedDonationChannels = new Set();
@@ -51,6 +68,23 @@ function applyServerBranding(embed, guild, color = '#57F287') {
   return embed;
 }
 
+async function setChannelStatusLight(channel, stage) {
+  const light = STATUS_LIGHTS[stage];
+  if (!channel || !light || typeof channel.setName !== 'function' || !channel.name) return;
+
+  const cleanedName = channel.name
+    .replace(/^(🔴|🟢|🟡|✅|📌)[\s-]*/u, '')
+    .trim();
+  const baseName = cleanedName || channel.id;
+  const targetName = `${light}-${baseName}`.slice(0, 100);
+
+  if (channel.name === targetName) return;
+
+  await channel.setName(targetName).catch((err) => {
+    logger.warn('Failed to update channel status light:', { channelId: channel.id, targetName, error: err.message });
+  });
+}
+
 function parseAmountNumber(rawText = '') {
   const cleaned = String(rawText).replace(/[^\d]/g, '');
   const parsed = Number.parseInt(cleaned, 10);
@@ -67,17 +101,10 @@ function extractFieldValue(embed, fieldName, fallback = '-') {
 }
 
 function extractPayoraVisuals(payoraData = {}) {
-  const qrUrl =
-    payoraData?.qr_url ||
-    payoraData?.qris_url ||
-    payoraData?.qr_image ||
-    payoraData?.image_url ||
-    payoraData?.qr ||
-    null;
-
   const checkoutUrl =
     payoraData?.checkout_url ||
     payoraData?.payment_url ||
+    payoraData?.qris_url ||
     payoraData?.url ||
     null;
 
@@ -90,10 +117,68 @@ function extractPayoraVisuals(payoraData = {}) {
 
   const apiTotal = parseAmountNumber(payoraData?.total_amount ?? payoraData?.amount ?? payoraData?.total);
 
-  return { qrUrl, checkoutUrl, transactionId, apiTotal };
+  return { checkoutUrl, transactionId, apiTotal };
 }
 
-function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData = null }) {
+function extractPayoraQrPayload(payoraData = {}) {
+  const candidates = [
+    payoraData?.qr_image,
+    payoraData?.qr_string,
+    payoraData?.qris_string,
+    payoraData?.qr_content,
+    payoraData?.qr_code,
+    payoraData?.qr,
+    payoraData?.qr_url,
+    payoraData?.image_url,
+    payoraData?.qris_url,
+  ].filter(Boolean);
+
+  for (const val of candidates) {
+    const str = String(val).trim();
+    if (str.startsWith('data:image/')) {
+      return { type: 'base64', value: str };
+    }
+    if (/^https?:\/\//i.test(str)) {
+      return { type: 'url', value: str };
+    }
+    if (str.includes('000201') || str.length > 40) {
+      return { type: 'raw', value: str };
+    }
+  }
+
+  return null;
+}
+
+async function buildQrisAttachment(payoraData) {
+  const qrPayload = extractPayoraQrPayload(payoraData);
+  if (!qrPayload) return null;
+
+  if (qrPayload.type === 'base64') {
+    const base64Part = qrPayload.value.split(',')[1];
+    if (!base64Part) return null;
+    const buffer = Buffer.from(base64Part, 'base64');
+    return new AttachmentBuilder(buffer, { name: 'qris.png' });
+  }
+
+  if (qrPayload.type === 'raw') {
+    const buffer = await QRCode.toBuffer(qrPayload.value, {
+      type: 'png',
+      width: 400,
+      margin: 2,
+    });
+    return new AttachmentBuilder(buffer, { name: 'qris.png' });
+  }
+
+  const res = await fetch(qrPayload.value);
+  if (!res.ok) return null;
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('image')) return null;
+
+  const arrayBuffer = await res.arrayBuffer();
+  return new AttachmentBuilder(Buffer.from(arrayBuffer), { name: 'qris.png' });
+}
+
+function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData = null, hasQrAttachment = false }) {
   const isQris = methodKey === 'qris';
   const paymentLabel = isQris ? 'QRIS' : 'PayPal';
   const payoraInfo = isQris && payoraData ? extractPayoraVisuals(payoraData) : {};
@@ -119,7 +204,9 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
 
   const instructionText = isQris
     ? [
-        'Scan QRIS di bawah dan bayar sesuai **Total tagihan**.',
+        hasQrAttachment
+          ? 'Scan QRIS di bawah dan bayar sesuai **Total tagihan**.'
+          : 'Buka link pembayaran di bawah dan bayar sesuai **Total tagihan**.',
         payoraInfo.checkoutUrl ? `Link pembayaran: ${payoraInfo.checkoutUrl}` : null,
         'Setelah membayar, klik **Cek Pembayaran** untuk verifikasi otomatis lewat PayOra atau **Confirm Donation**.',
       ].filter(Boolean).join('\n')
@@ -155,8 +242,8 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
     ],
   }), interaction.guild, '#FEE75C');
 
-  if (isQris && payoraInfo.qrUrl && /^https?:\/\//i.test(payoraInfo.qrUrl)) {
-    invoiceEmbed.setImage(payoraInfo.qrUrl);
+  if (isQris && hasQrAttachment) {
+    invoiceEmbed.setImage('attachment://qris.png');
   }
 
   return invoiceEmbed;
@@ -281,6 +368,21 @@ function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = fal
   return new ActionRowBuilder().addComponents(buttons.slice(0, 5));
 }
 
+function buildStaffProcessRow({ claimed = false, completed = false } = {}) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('donation_order_claim')
+      .setLabel(claimed ? 'Claimed' : 'Claim')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(claimed || completed),
+    new ButtonBuilder()
+      .setCustomId('donation_order_complete')
+      .setLabel(completed ? 'Selesai' : 'Selesai')
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(completed),
+  );
+}
+
 const createDonationHandler = {
   name: 'create_donation',
   async execute(interaction, client) {
@@ -318,6 +420,7 @@ const createDonationHandler = {
       );
 
       if (channel) {
+        await setChannelStatusLight(channel, 'unpaid');
         const staffMention = config.donationStaffRoleId ? ` <@&${config.donationStaffRoleId}>` : '';
 
         const welcomeEmbed = applyServerBranding(createEmbed({
@@ -520,6 +623,8 @@ const donationFormModalHandler = {
         }
       }
 
+      await setChannelStatusLight(interaction.channel, 'unpaid');
+
       const cardEmbed = applyServerBranding(createEmbed({
         title: 'Donation Ticket Card',
         description: `Donor: ${interaction.user}\nPlease click **QRIS** or **PayPal** below to choose your payment method, then press **Confirm Donation**.`,
@@ -579,6 +684,8 @@ const donationSelectPaymentHandler = {
       }
 
       let payoraData = null;
+      let qrAttachment = null;
+
       if (methodKey === 'qris') {
         const packageText = extractFieldValue(oldEmbed, 'Package / Total', '');
         const numericAmount = parseAmountNumber(packageText);
@@ -593,6 +700,7 @@ const donationSelectPaymentHandler = {
 
         await interaction.deferUpdate();
         payoraData = await generatePayoraQris(numericAmount);
+        qrAttachment = await buildQrisAttachment(payoraData);
         const { transactionId } = extractPayoraVisuals(payoraData);
 
         const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId);
@@ -609,15 +717,19 @@ const donationSelectPaymentHandler = {
         }
       }
 
+      await setChannelStatusLight(interaction.channel, 'unpaid');
+
       const invoiceEmbed = buildPaymentInvoiceEmbed({
         interaction,
         oldEmbed,
         methodKey,
         payoraData,
+        hasQrAttachment: Boolean(qrAttachment),
       });
 
       const payload = {
         embeds: [invoiceEmbed],
+        files: qrAttachment ? [qrAttachment] : [],
         components: [buildConfirmDonationRow(welcomeMessageId, { showCheckPayment: methodKey === 'qris' })],
       };
 
@@ -641,6 +753,7 @@ const donationSelectPaymentHandler = {
               '#ED4245'
             ),
           ],
+          files: [],
         }).catch(() => {});
       } else if (!interaction.replied) {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `Failed to update payment method: ${error.message}` });
@@ -707,7 +820,12 @@ const donationCheckPaymentHandler = {
         status: 'paid',
         paidAt: new Date().toISOString(),
       };
+      ticketData.fulfillment = {
+        ...(ticketData.fulfillment || {}),
+        status: 'paid',
+      };
       await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData);
+      await setChannelStatusLight(interaction.channel, 'paid');
 
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
@@ -719,8 +837,8 @@ const donationCheckPaymentHandler = {
 
         const paidEmbed = applyServerBranding(
           createEmbed({
-            title: 'Pembayaran Diterima',
-            description: `${oldEmbed.description || `Donor: ${interaction.user}`}\n\nPembayaran QRIS telah terverifikasi otomatis melalui PayOra.`,
+            title: 'Pembayaran Diterima — Menunggu Diproses Staff',
+            description: `${oldEmbed.description || `Donor: ${interaction.user}`}\n\nPembayaran QRIS telah terverifikasi. Tiket dibiarkan terbuka; staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
             color: '#57F287',
             fields: updatedFields,
           }),
@@ -730,14 +848,14 @@ const donationCheckPaymentHandler = {
 
         await interaction.message.edit({
           embeds: [paidEmbed],
-          components: [],
+          components: [buildStaffProcessRow({ claimed: false, completed: false })],
         }).catch(() => {});
       }
 
       const config = await getGuildConfig(client, interaction.guildId);
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}Pembayaran QRIS untuk ${interaction.user} (\`${transactionId}\`) sudah **TERVERIFIKASI**! Silakan proses donasinya.`,
+        content: `${staffMention}Pembayaran QRIS untuk ${interaction.user} (\`${transactionId}\`) sudah **LUNAS**. Silakan staf klik **Claim** untuk mulai memproses donasi.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
@@ -746,7 +864,7 @@ const donationCheckPaymentHandler = {
       await interaction.editReply({
         embeds: [
           applyServerBranding(
-            successEmbed('Pembayaran Terverifikasi', `Transaksi \`${transactionId}\` sudah tercatat lunas.`),
+            successEmbed('Pembayaran Terverifikasi', `Transaksi \`${transactionId}\` sudah lunas. Tiket tetap terbuka untuk diproses oleh staf.`),
             interaction.guild,
             '#57F287'
           ),
@@ -757,6 +875,136 @@ const donationCheckPaymentHandler = {
       await replyUserError(interaction, {
         type: ErrorTypes.UNKNOWN,
         message: `Gagal mengecek status pembayaran: ${error.message}`,
+      }).catch(() => {});
+    }
+  }
+};
+
+const donationOrderClaimHandler = {
+  name: 'donation_order_claim',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'claim donation processing', {}, 2000);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId);
+      if (ticketData) {
+        ticketData.fulfillment = {
+          ...(ticketData.fulfillment || {}),
+          status: 'on_process',
+          claimedBy: interaction.user.id,
+          claimedAt: new Date().toISOString(),
+        };
+        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData);
+      }
+
+      await setChannelStatusLight(interaction.channel, 'claimed');
+
+      const oldEmbed = interaction.message?.embeds?.[0];
+      if (oldEmbed && interaction.message) {
+        const updatedEmbed = applyServerBranding(
+          createEmbed({
+            title: 'Donasi Sedang Diproses',
+            description: `${oldEmbed.description || ''}\n\nSedang diproses oleh ${interaction.user} (**On Process**). Klik **Selesai** setelah donasi dikirim.`,
+            color: '#FEE75C',
+            fields: oldEmbed.fields,
+          }),
+          interaction.guild,
+          '#FEE75C'
+        );
+
+        await interaction.message.edit({
+          embeds: [updatedEmbed],
+          components: [buildStaffProcessRow({ claimed: true, completed: false })],
+        }).catch(() => {});
+      }
+
+      await interaction.channel.send({
+        content: `Donasi sedang diproses (**On Process**) oleh ${interaction.user}.`,
+      }).catch(() => {});
+
+      await interaction.editReply({
+        embeds: [
+          applyServerBranding(
+            successEmbed('Order Claimed', 'Kamu telah meng-claim donasi ini. Status channel diperbarui menjadi **On Process**.'),
+            interaction.guild,
+            '#FEE75C'
+          ),
+        ],
+      });
+    } catch (error) {
+      logger.error('Error claiming donation order:', error);
+      await replyUserError(interaction, {
+        type: ErrorTypes.UNKNOWN,
+        message: `Gagal meng-claim donasi: ${error.message}`,
+      }).catch(() => {});
+    }
+  }
+};
+
+const donationOrderCompleteHandler = {
+  name: 'donation_order_complete',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'complete donation processing', {}, 2000);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId);
+      if (ticketData) {
+        ticketData.fulfillment = {
+          ...(ticketData.fulfillment || {}),
+          status: 'completed',
+          completedBy: interaction.user.id,
+          completedAt: new Date().toISOString(),
+        };
+        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData);
+      }
+
+      await setChannelStatusLight(interaction.channel, 'done');
+
+      const oldEmbed = interaction.message?.embeds?.[0];
+      if (oldEmbed && interaction.message) {
+        const completedEmbed = applyServerBranding(
+          createEmbed({
+            title: 'Donasi Selesai Dikirim',
+            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Selesai** oleh ${interaction.user}.`,
+            color: '#57F287',
+            fields: oldEmbed.fields,
+          }),
+          interaction.guild,
+          '#57F287'
+        );
+
+        await interaction.message.edit({
+          embeds: [completedEmbed],
+          components: [buildStaffProcessRow({ claimed: true, completed: true })],
+        }).catch(() => {});
+      }
+
+      await interaction.channel.send({
+        content: `Donasi telah selesai dikirim oleh ${interaction.user}. Terima kasih atas dukungannya!`,
+      }).catch(() => {});
+
+      await interaction.editReply({
+        embeds: [
+          applyServerBranding(
+            successEmbed('Donasi Selesai', 'Status donasi telah diperbarui menjadi **Selesai**.'),
+            interaction.guild,
+            '#57F287'
+          ),
+        ],
+      });
+    } catch (error) {
+      logger.error('Error completing donation order:', error);
+      await replyUserError(interaction, {
+        type: ErrorTypes.UNKNOWN,
+        message: `Gagal menandai donasi selesai: ${error.message}`,
       }).catch(() => {});
     }
   }
@@ -821,23 +1069,25 @@ const donationConfirmOrderHandler = {
         return;
       }
 
+      await setChannelStatusLight(interaction.channel, 'paid');
+
       if (oldEmbed) {
         const updatedFields = oldEmbed.fields.map((f) =>
           f.name === 'Pembayaran'
-            ? { name: 'Pembayaran', value: `${paymentField.value} - CONFIRMED (Waiting for Admin Verification)`, inline: false }
+            ? { name: 'Pembayaran', value: `${paymentField.value} - CONFIRMED (Waiting for Staff Processing)`, inline: false }
             : f
         );
 
         const confirmedEmbed = applyServerBranding(createEmbed({
           title: 'Konfirmasi pembayaran dikirim',
-          description: `${oldEmbed.description || `Donor: ${interaction.user}`}\n\nDonation details have been confirmed by the donor.`,
+          description: `${oldEmbed.description || `Donor: ${interaction.user}`}\n\nPembayaran dikonfirmasi. Staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
           color: '#57F287',
           fields: updatedFields,
         }), interaction.guild, '#57F287');
 
         await interaction.update({
           embeds: [confirmedEmbed],
-          components: [],
+          components: [buildStaffProcessRow({ claimed: false, completed: false })],
         });
       } else {
         await interaction.deferUpdate();
@@ -845,7 +1095,7 @@ const donationConfirmOrderHandler = {
 
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}${interaction.user} has confirmed their donation details (${paymentField.value}). Please wait a moment, our admin/staff will verify and send payment instructions shortly.`,
+        content: `${staffMention}${interaction.user} telah mengonfirmasi pembayaran (${paymentField.value}). Staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
@@ -1086,6 +1336,8 @@ export {
   donationFormModalHandler,
   donationSelectPaymentHandler,
   donationCheckPaymentHandler,
+  donationOrderClaimHandler,
+  donationOrderCompleteHandler,
   donationCancelInvoiceHandler,
   donationConfirmOrderHandler,
   closeDonationModalHandler,
