@@ -1,4 +1,8 @@
 import createDonationHandler, {
+  donationTermsHandler,
+  donationTermsAgreeHandler,
+  openDonationFormHandler,
+  donationConfirmOrderHandler,
   closeDonationHandler,
   claimDonationHandler,
   pinDonationHandler,
@@ -9,6 +13,10 @@ import createDonationHandler, {
 
 export default [
   createDonationHandler,
+  donationTermsHandler,
+  donationTermsAgreeHandler,
+  openDonationFormHandler,
+  donationConfirmOrderHandler,
   closeDonationHandler,
   claimDonationHandler,
   pinDonationHandler,
