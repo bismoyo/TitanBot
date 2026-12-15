@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { replyUserError, createError, ErrorTypes } from '../../utils/errorHandler.js';
 import { logger } from '../../utils/logger.js';
 import { getGuildConfig } from '../../services/config/guildConfig.js';
@@ -36,6 +36,10 @@ export default {
                     message: 'You need **Manage Channels** or **Administrator** permission to use donation ticket configuration commands.'
                 });
                 return;
+            }
+
+            if (!interaction.deferred && !interaction.replied) {
+                await interaction.deferReply({ flags: MessageFlags.Ephemeral });
             }
 
             if (subcommand === 'donation_setup' || subcommand === 'dashboard') {
