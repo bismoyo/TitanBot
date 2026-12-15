@@ -8,7 +8,12 @@ import {
 } from 'discord.js';
 import { buildStandardLogEmbed, formatLogLine } from '../utils/logging/logEmbeds.js';
 import { getGuildConfig } from './config/guildConfig.js';
-import { getTicketData, saveTicketData, getOpenTicketCountForUser, incrementTicketCounter } from '../utils/database.js';
+import {
+  getDonationTicketData,
+  saveDonationTicketData,
+  getOpenDonationCountForUser,
+  incrementDonationTicketCounter,
+} from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 import { createEmbed } from '../utils/embeds.js';
 import { logDonationEvent } from '../utils/ticket/donationLogging.js';
@@ -67,7 +72,7 @@ function buildDonationControlRow({ claimedBy = null } = {}) {
 }
 
 export const getUserDonationCount = wrapServiceBoundary(async function getUserDonationCount(guildId, userId) {
-  return await getOpenTicketCountForUser(guildId, userId);
+  return await getOpenDonationCountForUser(guildId, userId);
 }, {
   service: DONATION_SERVICE,
   operation: 'getUserDonationCount',
@@ -111,7 +116,7 @@ export async function createDonationTicket(guild, member, categoryId, reason = '
       });
     }
 
-    const ticketNumber = await incrementTicketCounter(guild.id);
+    const ticketNumber = await incrementDonationTicketCounter(guild.id);
     const channelName = `donation-${ticketNumber}`;
 
     const channel = await guild.channels.create({
@@ -155,7 +160,7 @@ export async function createDonationTicket(guild, member, categoryId, reason = '
       reason,
     };
 
-    await saveTicketData(guild.id, channel.id, ticketData);
+    await saveDonationTicketData(guild.id, channel.id, ticketData);
 
     const embed = createEmbed({
       title: `Donation #${ticketNumber}`,
@@ -206,7 +211,7 @@ export async function createDonationTicket(guild, member, categoryId, reason = '
 
 export async function closeDonationTicket(channel, closer, reason = 'No reason provided') {
   try {
-    const ticketData = requireDonationTicket(await getTicketData(channel.guild.id, channel.id), channel);
+    const ticketData = requireDonationTicket(await getDonationTicketData(channel.guild.id, channel.id), channel);
 
     const config = await getGuildConfig(channel.client, channel.guild.id);
     const dmOnClose = config.donationDmOnClose !== false;
@@ -218,7 +223,7 @@ export async function closeDonationTicket(channel, closer, reason = 'No reason p
     ticketData.closedAt = new Date().toISOString();
     ticketData.closeReason = reason;
 
-    await saveTicketData(channel.guild.id, channel.id, ticketData);
+    await saveDonationTicketData(channel.guild.id, channel.id, ticketData);
 
     if (closedCategoryId && channel.parentId !== closedCategoryId) {
       const closedCategory = channel.guild.channels.cache.get(closedCategoryId)
@@ -373,7 +378,7 @@ export async function closeDonationTicket(channel, closer, reason = 'No reason p
 
 export async function claimDonationTicket(channel, claimer) {
   try {
-    const ticketData = requireDonationTicket(await getTicketData(channel.guild.id, channel.id), channel);
+    const ticketData = requireDonationTicket(await getDonationTicketData(channel.guild.id, channel.id), channel);
 
     if (ticketData.claimedBy) {
       donationUserError(
@@ -387,7 +392,7 @@ export async function claimDonationTicket(channel, claimer) {
     ticketData.claimedBy = claimer.id;
     ticketData.claimedAt = new Date().toISOString();
 
-    await saveTicketData(channel.guild.id, channel.id, ticketData);
+    await saveDonationTicketData(channel.guild.id, channel.id, ticketData);
 
     const messages = await channel.messages.fetch();
     const ticketMessage = messages.find(m =>
@@ -450,7 +455,7 @@ export async function claimDonationTicket(channel, claimer) {
 
 export async function reopenDonationTicket(channel, reopener) {
   try {
-    const ticketData = requireDonationTicket(await getTicketData(channel.guild.id, channel.id), channel);
+    const ticketData = requireDonationTicket(await getDonationTicketData(channel.guild.id, channel.id), channel);
 
     if (ticketData.status !== 'closed') {
       donationUserError(
@@ -471,7 +476,7 @@ export async function reopenDonationTicket(channel, reopener) {
     ticketData.closedAt = null;
     ticketData.closeReason = null;
 
-    await saveTicketData(channel.guild.id, channel.id, ticketData);
+    await saveDonationTicketData(channel.guild.id, channel.id, ticketData);
 
     if (openCategoryId && channel.parentId !== openCategoryId) {
       const openCategory = channel.guild.channels.cache.get(openCategoryId)
@@ -607,7 +612,7 @@ td{padding:4px 8px;border-bottom:1px solid #40444b;vertical-align:top}
 
 export async function deleteDonationTicket(channel, deleter) {
   try {
-    const ticketData = requireDonationTicket(await getTicketData(channel.guild.id, channel.id), channel);
+    const ticketData = requireDonationTicket(await getDonationTicketData(channel.guild.id, channel.id), channel);
 
     const deleteEmbed = createEmbed({
       title: 'Donation Ticket Deleted',
@@ -676,7 +681,7 @@ export async function deleteDonationTicket(channel, deleter) {
 
 export async function unclaimDonationTicket(channel, unclaimer) {
   try {
-    const ticketData = requireDonationTicket(await getTicketData(channel.guild.id, channel.id), channel);
+    const ticketData = requireDonationTicket(await getDonationTicketData(channel.guild.id, channel.id), channel);
 
     if (!ticketData.claimedBy) {
       donationUserError(
@@ -700,7 +705,7 @@ export async function unclaimDonationTicket(channel, unclaimer) {
     ticketData.claimedBy = null;
     ticketData.claimedAt = null;
 
-    await saveTicketData(channel.guild.id, channel.id, ticketData);
+    await saveDonationTicketData(channel.guild.id, channel.id, ticketData);
 
     const messages = await channel.messages.fetch();
     const ticketMessage = messages.find(m =>
