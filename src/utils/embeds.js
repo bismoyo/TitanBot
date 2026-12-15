@@ -7,6 +7,9 @@ const EMOJI_REGEX = /[\p{Extended_Pictographic}\uFE0F]/gu;
 const EMBED_FOOTER_SYMBOL = Symbol('titanbotFooterText');
 const EMBED_BASE_DESCRIPTION_SYMBOL = Symbol('titanbotBaseDescription');
 
+const DEFAULT_BRAND_NAME = 'RF Online : Absolute Zero';
+const DEFAULT_BRAND_ICON = ''; // Opsional: isi URL gambar icon server (.png/.webp) jika ingin muncul di semua embed
+
 function sanitizeEmbedText(text = '') {
   if (typeof text !== 'string') {
     return text;
@@ -99,8 +102,9 @@ EmbedBuilder.prototype.setFooter = function(footer) {
   if (!footerText) {
     return this;
   }
-  this[EMBED_FOOTER_SYMBOL] = footerText;
-  const payload = typeof footer === 'object' ? { ...footer, text: footerText } : { text: footerText };
+  const resolvedText = /^titanbot$/i.test(footerText) ? DEFAULT_BRAND_NAME : footerText;
+  this[EMBED_FOOTER_SYMBOL] = resolvedText;
+  const payload = typeof footer === 'object' ? { ...footer, text: resolvedText } : { text: resolvedText };
   return originalSetFooter.call(this, payload);
 };
 
@@ -117,8 +121,9 @@ export function createEmbed({
   footer = null,
   thumbnail = null,
   image = null,
-  timestamp = false,
-  url = null
+  timestamp = true,
+  url = null,
+  guild = null,
 } = {}) {
   const embed = new EmbedBuilder();
 
@@ -155,29 +160,43 @@ export function createEmbed({
       
     }
   } else if (botConfig.embeds?.author?.name) {
+    const authorName = /^titanbot$/i.test(botConfig.embeds.author.name)
+      ? DEFAULT_BRAND_NAME
+      : botConfig.embeds.author.name;
     embed.setAuthor({
-      name: botConfig.embeds.author.name,
+      name: authorName,
       ...(botConfig.embeds.author.icon ? { iconURL: botConfig.embeds.author.icon } : {}),
       ...(botConfig.embeds.author.url ? { url: botConfig.embeds.author.url } : {}),
     });
   }
 
+  const resolvedBrandName = guild?.name || DEFAULT_BRAND_NAME;
+  const resolvedBrandIcon = guild?.iconURL?.() || DEFAULT_BRAND_ICON || botConfig.embeds?.footer?.icon || undefined;
+
   if (footer) {
     try {
       if (typeof footer === 'string' && footer.length > 0) {
-        embed.setFooter({ text: footer.substring(0, 2048) });
+        const text = /^titanbot$/i.test(footer.trim()) ? resolvedBrandName : footer.substring(0, 2048);
+        embed.setFooter({
+          text,
+          ...(resolvedBrandIcon ? { iconURL: resolvedBrandIcon } : {}),
+        });
       } else if (footer && typeof footer.text === 'string') {
-        embed.setFooter(footer);
+        const text = /^titanbot$/i.test(footer.text.trim()) ? resolvedBrandName : footer.text;
+        embed.setFooter({
+          ...footer,
+          text,
+          ...(!footer.iconURL && resolvedBrandIcon ? { iconURL: resolvedBrandIcon } : {}),
+        });
       }
     } catch (error) {
       
     }
-  } else if (botConfig.embeds?.footer?.text) {
-    const defaultFooter = {
-      text: botConfig.embeds.footer.text,
-      ...(botConfig.embeds.footer.icon ? { iconURL: botConfig.embeds.footer.icon } : {}),
-    };
-    embed.setFooter(defaultFooter);
+  } else {
+    embed.setFooter({
+      text: resolvedBrandName,
+      ...(resolvedBrandIcon ? { iconURL: resolvedBrandIcon } : {}),
+    });
   }
 
   if (thumbnail) {
