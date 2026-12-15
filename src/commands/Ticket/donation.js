@@ -1,5 +1,5 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
-import { replyUserError, handleCommandError, ErrorTypes } from '../../utils/errorHandler.js';
+import { replyUserError, createError, ErrorTypes } from '../../utils/errorHandler.js';
 import { logger } from '../../utils/logger.js';
 import { getGuildConfig } from '../../services/config/guildConfig.js';
 import { checkCommandPermission } from '../../utils/permissionHelper.js';
@@ -44,11 +44,12 @@ export default {
             }
         } catch (error) {
             logger.error(`Error executing /donation ${subcommand}:`, error);
-            await handleCommandError(interaction, error, {
-                commandName: `donation ${subcommand}`,
-                userId: interaction.user.id,
-                guildId: interaction.guildId
-            });
+            throw createError(
+                `Failed to execute /donation ${subcommand}: ${error.message}`,
+                error?.type || ErrorTypes.UNKNOWN,
+                `Failed to execute /donation ${subcommand}. Please try again.`,
+                { command: `donation ${subcommand}` }
+            );
         }
     }
 };
