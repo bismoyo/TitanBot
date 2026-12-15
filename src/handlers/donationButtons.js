@@ -17,6 +17,9 @@ import { checkRateLimit } from '../utils/rateLimiter.js';
 import { replyUserError, ErrorTypes, handleInteractionError, createError } from '../utils/errorHandler.js';
 import { getDonationPermissionContext } from '../utils/ticket/donationPermissions.js';
 
+const QRIS_IMAGE_URL = ''; // Isi dengan URL https://... gambar QRIS kamu jika ingin tampil di invoice
+const PAYPAL_TARGET = 'admin@domain-kamu.com'; // Ganti dengan email atau @paypal.me resmi kamu
+
 const agreedDonationMessages = new Set();
 const agreedDonationChannels = new Set();
 
@@ -45,6 +48,80 @@ function applyServerBranding(embed, guild, color = '#57F287') {
     embed.setTimestamp();
   }
   return embed;
+}
+
+function parseAmountNumber(rawText = '') {
+  const cleaned = String(rawText).replace(/[^\d]/g, '');
+  const parsed = Number.parseInt(cleaned, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function formatIdr(amount) {
+  return `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
+}
+
+function extractFieldValue(embed, fieldName, fallback = '-') {
+  const found = embed?.fields?.find((f) => f.name === fieldName);
+  return found?.value || fallback;
+}
+
+function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey }) {
+  const isQris = methodKey === 'qris';
+  const paymentLabel = isQris ? 'QRIS' : 'PayPal';
+  const orderId = `AZ-${interaction.channelId.slice(-6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+
+  const ign = extractFieldValue(oldEmbed, 'In-Game Name / ID');
+  const packageText = extractFieldValue(oldEmbed, 'Package / Total');
+  const notes = extractFieldValue(oldEmbed, 'Notes');
+
+  const baseAmount = parseAmountNumber(packageText);
+  const uniqueCode = isQris ? Math.floor(100 + Math.random() * 899) : 0;
+  const adminFee = 0;
+
+  const totalTagihanText = baseAmount !== null
+    ? (isQris ? formatIdr(baseAmount + adminFee + uniqueCode) : formatIdr(baseAmount + adminFee))
+    : `${packageText}${isQris ? ` + kode unik ${formatIdr(uniqueCode)}` : ''}`;
+
+  const expiresAtUnix = Math.floor((Date.now() + 15 * 60 * 1000) / 1000);
+
+  const invoiceEmbed = applyServerBranding(createEmbed({
+    title: 'Menunggu pembayaran',
+    description: [
+      `**Order ID:** \`${orderId}\``,
+      '',
+      '**Donor**',
+      `${interaction.user} (\`${ign}\`)`,
+      '',
+      '**Produk / Paket**',
+      `${packageText}${notes && notes !== '-' ? `\n*Catatan:* ${notes}` : ''}`,
+    ].join('\n'),
+    color: '#FEE75C',
+    fields: [
+      { name: 'Metode pembayaran', value: paymentLabel, inline: true },
+      { name: 'Biaya pembayaran', value: formatIdr(adminFee), inline: true },
+      { name: 'Kode unik pembayaran', value: isQris ? formatIdr(uniqueCode) : '-', inline: true },
+      { name: 'Total tagihan', value: `**${totalTagihanText}**`, inline: false },
+      { name: `${paymentLabel} berlaku sampai`, value: `<t:${expiresAtUnix}:F>`, inline: false },
+      {
+        name: 'Pembayaran',
+        value: isQris ? 'QRIS Manual - PENDING' : 'PayPal - PENDING',
+        inline: false,
+      },
+      {
+        name: 'Petunjuk pembayaran',
+        value: isQris
+          ? 'Scan QRIS di bawah dan bayar sesuai **Total tagihan** (termasuk kode unik). Setelah transfer, klik **Confirm Donation** dan lampirkan bukti bayar.'
+          : `Kirim pembayaran ke PayPal **\`${PAYPAL_TARGET}\`** sesuai nominal **${packageText}** dengan catatan Order ID \`${orderId}\`, lalu klik **Confirm Donation**.`,
+        inline: false,
+      },
+    ],
+  }), interaction.guild, '#FEE75C');
+
+  if (isQris && /^https?:\/\//i.test(QRIS_IMAGE_URL)) {
+    invoiceEmbed.setImage(QRIS_IMAGE_URL);
+  }
+
+  return invoiceEmbed;
 }
 
 async function ensureGuildContext(interaction) {
@@ -111,17 +188,14 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
     new ButtonBuilder()
       .setCustomId(`donation_select_payment:${welcomeMessageId}:qris`)
       .setLabel('QRIS')
-      .setEmoji('✅')
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
       .setCustomId(`donation_select_payment:${welcomeMessageId}:paypal`)
       .setLabel('PayPal')
-      .setEmoji('🅿️')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`donation_open_form:${welcomeMessageId}`)
       .setLabel('Edit Form')
-      .setEmoji('✏️')
       .setStyle(ButtonStyle.Secondary),
   );
 }
@@ -131,7 +205,6 @@ function buildConfirmDonationRow(welcomeMessageId = '') {
     new ButtonBuilder()
       .setCustomId('donation_confirm_order')
       .setLabel('Confirm Donation')
-      .setEmoji('✅')
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
       .setCustomId(`donation_select_payment:${welcomeMessageId}:qris`)
@@ -144,7 +217,6 @@ function buildConfirmDonationRow(welcomeMessageId = '') {
     new ButtonBuilder()
       .setCustomId(`donation_open_form:${welcomeMessageId}`)
       .setLabel('Edit Form')
-      .setEmoji('✏️')
       .setStyle(ButtonStyle.Secondary),
   );
 }
@@ -189,7 +261,7 @@ const createDonationHandler = {
         const staffMention = config.donationStaffRoleId ? ` <@&${config.donationStaffRoleId}>` : '';
 
         const welcomeEmbed = applyServerBranding(createEmbed({
-          title: '💎 Donation Ticket',
+          title: 'Donation Ticket',
           description: [
             'Welcome! Before your donation is processed:',
             '',
@@ -242,7 +314,7 @@ const donationTermsHandler = {
       const termsEmbed = applyServerBranding(createEmbed({
         title: 'Terms & Conditions',
         description: customTerms || [
-          '📋 **TERMS & CONDITIONS — DONATION**',
+          'TERMS & CONDITIONS - DONATION',
           '',
           '1. All donations are voluntary to support server maintenance and development.',
           '2. Processed donations are non-refundable.',
@@ -256,7 +328,6 @@ const donationTermsHandler = {
         new ButtonBuilder()
           .setCustomId(`donation_terms_agree:${interaction.message.id}`)
           .setLabel('I Agree')
-          .setEmoji('✅')
           .setStyle(ButtonStyle.Success)
       );
 
@@ -285,7 +356,7 @@ const donationTermsAgreeHandler = {
 
       const agreedEmbed = applyServerBranding(
         successEmbed(
-          '✅ Terms & Conditions Agreed',
+          'Terms & Conditions Agreed',
           'Thank you! You can now press **Fill Donation Form**.'
         ),
         interaction.guild,
@@ -316,7 +387,7 @@ const openDonationFormHandler = {
 
       if (!isEditFlow && !hasAgreedDonationTerms(welcomeMessageId, interaction.channelId)) {
         await interaction.reply({
-          content: '⚠️ Please Read Terms & Conditions, then press **I Agree**.',
+          content: 'Please Read Terms & Conditions, then press **I Agree**.',
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -390,15 +461,15 @@ const donationFormModalHandler = {
       }
 
       const cardEmbed = applyServerBranding(createEmbed({
-        title: '🎫 Donation Ticket Card',
+        title: 'Donation Ticket Card',
         description: `Donor: ${interaction.user}\nPlease click **QRIS** or **PayPal** below to choose your payment method, then press **Confirm Donation**.`,
         color: '#57F287',
         fields: [
-          { name: '👤 In-Game Name / ID', value: ign, inline: true },
-          { name: '💎 Package / Total', value: packageAmount, inline: true },
-          { name: '💳 Payment Method', value: 'Not selected yet', inline: true },
-          { name: '📝 Notes', value: notes, inline: false },
-          { name: '📌 Status', value: '⏳ Waiting for Payment Method Selection', inline: false },
+          { name: 'In-Game Name / ID', value: ign, inline: true },
+          { name: 'Package / Total', value: packageAmount, inline: true },
+          { name: 'Payment Method', value: 'Not selected yet', inline: true },
+          { name: 'Notes', value: notes, inline: false },
+          { name: 'Status', value: 'Waiting for Payment Method Selection', inline: false },
         ],
       }), interaction.guild, '#57F287');
 
@@ -441,33 +512,20 @@ const donationSelectPaymentHandler = {
         return;
       }
 
-      const paymentLabel = methodKey === 'qris' ? '✅ QRIS' : '✅ PayPal';
       const oldEmbed = interaction.message?.embeds?.[0];
-
       if (!oldEmbed) {
         await interaction.deferUpdate();
         return;
       }
 
-      const updatedFields = oldEmbed.fields.map((f) => {
-        if (f.name === '💳 Payment Method') {
-          return { name: '💳 Payment Method', value: paymentLabel, inline: true };
-        }
-        if (f.name === '📌 Status') {
-          return { name: '📌 Status', value: '⏳ Ready for Donor Confirmation', inline: false };
-        }
-        return f;
+      const invoiceEmbed = buildPaymentInvoiceEmbed({
+        interaction,
+        oldEmbed,
+        methodKey,
       });
 
-      const updatedEmbed = applyServerBranding(createEmbed({
-        title: oldEmbed.title || '🎫 Donation Ticket Card',
-        description: `Donor: ${interaction.user}\nSelected payment method: **${paymentLabel}**. Press **Confirm Donation** to proceed.`,
-        color: '#57F287',
-        fields: updatedFields,
-      }), interaction.guild, '#57F287');
-
       await interaction.update({
-        embeds: [updatedEmbed],
+        embeds: [invoiceEmbed],
         components: [buildConfirmDonationRow(welcomeMessageId)],
       });
     } catch (error) {
@@ -487,11 +545,11 @@ const donationConfirmOrderHandler = {
 
       const config = await getGuildConfig(client, interaction.guildId);
       const oldEmbed = interaction.message.embeds[0];
-      const paymentField = oldEmbed?.fields?.find((f) => f.name === '💳 Payment Method');
+      const paymentField = oldEmbed?.fields?.find((f) => f.name === 'Metode pembayaran' || f.name === 'Payment Method');
 
       if (!paymentField || paymentField.value === 'Not selected yet') {
         await interaction.reply({
-          content: '⚠️ Please select **QRIS** or **PayPal** first before pressing **Confirm Donation**.',
+          content: 'Please select **QRIS** or **PayPal** first before pressing **Confirm Donation**.',
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -499,14 +557,14 @@ const donationConfirmOrderHandler = {
 
       if (oldEmbed) {
         const updatedFields = oldEmbed.fields.map((f) =>
-          f.name === '📌 Status'
-            ? { name: '📌 Status', value: '✅ Confirmed (Waiting for Admin Payment Instructions)', inline: false }
+          f.name === 'Pembayaran'
+            ? { name: 'Pembayaran', value: `${paymentField.value} - CONFIRMED (Waiting for Admin Verification)`, inline: false }
             : f
         );
 
         const confirmedEmbed = applyServerBranding(createEmbed({
-          title: oldEmbed.title || '🎫 Donation Ticket Card',
-          description: `Donor: ${interaction.user}\nDonation details have been confirmed by the donor.`,
+          title: 'Konfirmasi pembayaran dikirim',
+          description: `${oldEmbed.description || `Donor: ${interaction.user}`}\n\nDonation details have been confirmed by the donor.`,
           color: '#57F287',
           fields: updatedFields,
         }), interaction.guild, '#57F287');
@@ -521,7 +579,7 @@ const donationConfirmOrderHandler = {
 
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}✅ ${interaction.user} has confirmed their donation details (${paymentField.value}). Please wait a moment, our admin/staff will send payment instructions shortly.`,
+        content: `${staffMention}${interaction.user} has confirmed their donation details (${paymentField.value}). Please wait a moment, our admin/staff will verify and send payment instructions shortly.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
@@ -637,7 +695,7 @@ const pinDonationHandler = {
         const newName = channel.name.replace(/^📌\s*/, '');
         await channel.edit({ name: newName, position: 999 });
         const unpinnedEmbed = applyServerBranding(createEmbed({
-          title: '📌 Donation Ticket Unpinned',
+          title: 'Donation Ticket Unpinned',
           description: 'This donation ticket has been unpinned.',
           color: '#57F287'
         }), interaction.guild, '#57F287');
@@ -649,7 +707,7 @@ const pinDonationHandler = {
         const pinnedName = `📌 ${channel.name}`;
         await channel.edit({ name: pinnedName, position: 0 });
         const pinnedEmbed = applyServerBranding(createEmbed({
-          title: '📌 Donation Ticket Pinned',
+          title: 'Donation Ticket Pinned',
           description: 'This donation ticket has been pinned to the top of the category.',
           color: '#57F287'
         }), interaction.guild, '#57F287');
