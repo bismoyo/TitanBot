@@ -399,7 +399,7 @@ function buildInvoiceButtons(ticketId) {
 
 export default {
     data: new SlashCommandBuilder()
-        .setName('donationticket')
+        .setName('donationticket_setup')
         .setDescription('Kirim panel Donation Ticket interaktif ke channel')
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addChannelOption(option =>
@@ -416,7 +416,7 @@ export default {
 
         if (!interaction.inGuild() || !interaction.guild) {
             return InteractionHelper.safeEditReply(interaction, {
-                embeds: [errorEmbed('Server Only', 'Perintah ini hanya bisa digunakan di dalam server.')],
+                embeds: [errorEmbed('Server Only', 'Perintah `/donationticket_setup` hanya bisa digunakan di dalam server.')],
             });
         }
 
