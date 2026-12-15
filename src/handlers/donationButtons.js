@@ -197,6 +197,10 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
       .setCustomId(`donation_open_form:${welcomeMessageId}`)
       .setLabel('Edit Form')
       .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`donation_cancel_invoice:${welcomeMessageId}`)
+      .setLabel('Batalkan Invoice')
+      .setStyle(ButtonStyle.Danger),
   );
 }
 
@@ -218,6 +222,10 @@ function buildConfirmDonationRow(welcomeMessageId = '') {
       .setCustomId(`donation_open_form:${welcomeMessageId}`)
       .setLabel('Edit Form')
       .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`donation_cancel_invoice:${welcomeMessageId}`)
+      .setLabel('Batalkan Invoice')
+      .setStyle(ButtonStyle.Danger),
   );
 }
 
@@ -537,6 +545,56 @@ const donationSelectPaymentHandler = {
   }
 };
 
+const donationCancelInvoiceHandler = {
+  name: 'donation_cancel_invoice',
+  async execute(interaction, _client, args) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+
+      const parts = interaction.customId.split(':');
+      const welcomeMessageId = args?.[0] ?? parts[1] ?? '';
+      const oldEmbed = interaction.message?.embeds?.[0];
+
+      if (welcomeMessageId && interaction.channel) {
+        const welcomeMsg = await interaction.channel.messages.fetch(welcomeMessageId).catch(() => null);
+        if (welcomeMsg) {
+          await welcomeMsg.edit({
+            components: [buildWelcomeActionRow({ formSubmitted: false })],
+          }).catch(() => {});
+        }
+      }
+
+      if (!oldEmbed) {
+        await interaction.deferUpdate();
+        return;
+      }
+
+      const updatedFields = oldEmbed.fields.map((f) =>
+        f.name === 'Pembayaran'
+          ? { name: 'Pembayaran', value: 'CANCELLED - Dibatalkan sebelum konfirmasi', inline: false }
+          : f
+      );
+
+      const cancelledEmbed = applyServerBranding(createEmbed({
+        title: 'Invoice dibatalkan',
+        description: `${oldEmbed.description || `Donor: ${interaction.user}`}\n\nInvoice dibatalkan oleh ${interaction.user} sebelum konfirmasi.`,
+        color: '#ED4245',
+        fields: updatedFields,
+      }), interaction.guild, '#ED4245');
+
+      await interaction.update({
+        embeds: [cancelledEmbed],
+        components: [],
+      });
+    } catch (error) {
+      logger.error('Error cancelling donation invoice:', error);
+      if (!interaction.replied && !interaction.deferred) {
+        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Gagal membatalkan invoice.' });
+      }
+    }
+  }
+};
+
 const donationConfirmOrderHandler = {
   name: 'donation_confirm_order',
   async execute(interaction, client) {
@@ -819,6 +877,7 @@ export {
   openDonationFormHandler,
   donationFormModalHandler,
   donationSelectPaymentHandler,
+  donationCancelInvoiceHandler,
   donationConfirmOrderHandler,
   closeDonationModalHandler,
   closeDonationHandler,
