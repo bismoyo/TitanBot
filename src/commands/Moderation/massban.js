@@ -89,4 +89,101 @@ export default {
                         if (!modCheck.valid) {
                             results.skipped.push({
                                 user: user.tag,
-                                userId
+                                userId,
+                                reason: ModerationService.buildHierarchySkipReason(interaction.member, member, 'ban'),
+                            });
+                            continue;
+                        }
+
+                        const botCheck = ModerationService.validateBotHierarchy(member, 'ban');
+                        if (!botCheck.valid) {
+                            results.skipped.push({
+                                user: user.tag,
+                                userId,
+                                reason: ModerationService.buildHierarchySkipReason(interaction.member, member, 'ban', 'bot'),
+                            });
+                            continue;
+                        }
+                    }
+
+                    await interaction.guild.members.ban(userId, {
+                        reason: reason,
+                        deleteMessageSeconds: deleteDays * 24 * 60 * 60
+                    });
+
+                    results.successful.push({
+                        user: user.tag,
+                        userId
+                    });
+
+                    await logModerationAction({
+                        client,
+                        guild: interaction.guild,
+                        event: {
+                            action: "Member Banned",
+                            target: `${user.tag} (${user.id})`,
+                            executor: `${interaction.user.tag} (${interaction.user.id})`,
+                            reason: `${reason} (Mass Ban)`,
+                            metadata: {
+                                userId: user.id,
+                                moderatorId: interaction.user.id,
+                                massBan: true,
+                                permanent: true
+                            }
+                        }
+                    });
+
+                } catch (error) {
+                    logger.error(`Failed to ban user ${userId}:`, error);
+                    const errReason = error instanceof TitanBotError
+                        ? (error.userMessage || error.message)
+                        : (error.message || "Unknown error");
+                    results.failed.push({
+                        userId,
+                        reason: errReason,
+                    });
+                }
+            }
+
+            let description = `**Mass Ban Results:**\n\n`;
+
+            if (results.successful.length > 0) {
+                description += `✅ **Successfully Banned (${results.successful.length}):**\n`;
+                results.successful.forEach(result => {
+                    description += `• ${result.user} (${result.userId})\n`;
+                });
+                description += '\n';
+            }
+
+            if (results.skipped.length > 0) {
+                description += `⚠️ **Skipped (${results.skipped.length}):**\n`;
+                results.skipped.forEach(result => {
+                    description += `• ${result.user} - ${result.reason}\n`;
+                });
+                description += '\n';
+            }
+
+            if (results.failed.length > 0) {
+                description += `❌ **Failed (${results.failed.length}):**\n`;
+                results.failed.forEach(result => {
+                    description += `• ${result.userId} - ${result.reason}\n`;
+                });
+            }
+
+            const embed = results.successful.length > 0 ? successEmbed : warningEmbed;
+
+            return await InteractionHelper.safeEditReply(interaction, {
+                embeds: [
+                    embed(
+                        `🔨 Mass Ban Completed`,
+                        description
+                    )
+                ]
+            });
+
+        } catch (error) {
+            logger.error("Error in massban command:", error);
+            return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while processing the mass ban. Please try again later.' });
+        }
+    }
+};
