@@ -377,7 +377,7 @@ function buildStaffProcessRow({ claimed = false, completed = false } = {}) {
       .setDisabled(claimed || completed),
     new ButtonBuilder()
       .setCustomId('donation_order_complete')
-      .setLabel(completed ? 'Selesai' : 'Selesai')
+      .setLabel('Selesai')
       .setStyle(ButtonStyle.Success)
       .setDisabled(completed),
   );
@@ -855,7 +855,7 @@ const donationCheckPaymentHandler = {
       const config = await getGuildConfig(client, interaction.guildId);
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}Pembayaran QRIS untuk ${interaction.user} (\`${transactionId}\`) sudah **LUNAS**. Silakan staf klik **Claim** untuk mulai memproses donasi.`,
+        content: `${staffMention}Pembayaran QRIS untuk ${interaction.user} (\`${transactionId}\`) sudah **LUNAS**. Silakan tunggu staff untuk mulai memproses donasi.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
@@ -864,7 +864,7 @@ const donationCheckPaymentHandler = {
       await interaction.editReply({
         embeds: [
           applyServerBranding(
-            successEmbed('Pembayaran Terverifikasi', `Transaksi \`${transactionId}\` sudah lunas. Tiket tetap terbuka untuk diproses oleh staf.`),
+            successEmbed('Pembayaran Terverifikasi', `Transaksi \`${transactionId}\` sudah **LUNAS**. Silakan tunggu staff untuk mulai memproses donasi.`),
             interaction.guild,
             '#57F287'
           ),
@@ -1095,7 +1095,7 @@ const donationConfirmOrderHandler = {
 
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}${interaction.user} telah mengonfirmasi pembayaran (${paymentField.value}). Staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
+        content: `${staffMention}${interaction.user} telah mengonfirmasi pembayaran (${paymentField.value}). Silakan tunggu staff untuk mulai memproses donasi.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
