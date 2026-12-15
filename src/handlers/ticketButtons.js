@@ -12,8 +12,8 @@ import { PRIORITY_MAP } from '../utils/helpers.js';
 
 const TICKET_TYPES = {
   donation: { label: 'Donation', emoji: '💎' },
-  bug: { label: 'Bug', emoji: '🐛' },
-  cheat: { label: 'Cheat', emoji: '🚨' },
+  bug: { label: 'Bug Reports', emoji: '🐛' },
+  cheat: { label: 'Cheat Reports', emoji: '🚨' },
 };
 
 function escapeHtml(text) {
@@ -111,9 +111,6 @@ async function ensureTicketPermission(interaction, client, actionLabel, options 
 
 const createTicketHandler = {
   name: 'create_ticket',
-  // Alur:
-  //   1. Tombol panel: create_ticket:type:<donation|bug|cheat> -> tampilkan pilihan priority
-  //   2. Tombol priority: create_ticket:priority:<type>:<priority> -> buka modal alasan
   async execute(interaction, client, args) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
@@ -121,14 +118,13 @@ const createTicketHandler = {
       const parts = interaction.customId.split(':');
       const mode = parts[1];
 
-      // Langkah 2: User sudah memilih priority -> buka modal alasan
       if (mode === 'priority' || (mode && PRIORITY_MAP[mode])) {
         const ticketType = mode === 'priority' ? parts[2] : 'support';
         const selectedPriority = mode === 'priority' ? parts[3] : mode;
 
         if (!PRIORITY_MAP[selectedPriority]) {
           await interaction.update({
-            content: '❌ Prioritas tidak valid. Silakan klik tombol buat ticket lagi.',
+            content: '❌ Invalid priority. Please click the create ticket button again.',
             components: [],
           });
           return;
@@ -139,7 +135,7 @@ const createTicketHandler = {
 
         const modal = new ModalBuilder()
           .setCustomId(`create_ticket_modal:${ticketType}:${selectedPriority}`)
-          .setTitle(`${typeLabel} Ticket (${info.label || selectedPriority})`.slice(0, 45));
+          .setTitle(`${typeLabel} (${info.label || selectedPriority})`.slice(0, 45));
 
         const reasonInput = new TextInputBuilder()
           .setCustomId('reason')
@@ -154,7 +150,6 @@ const createTicketHandler = {
         return;
       }
 
-      // Langkah 1: User klik tombol Donation / Bug / Cheat
       const ticketType = mode === 'type' && TICKET_TYPES[parts[2]] ? parts[2] : 'support';
       const typeInfo = TICKET_TYPES[ticketType];
 
@@ -186,7 +181,7 @@ const createTicketHandler = {
                 : ButtonStyle.Secondary
             );
           if (info.emoji) {
-            try { button.setEmoji(info.emoji); } catch { /* emoji tidak valid, lewati */ }
+            try { button.setEmoji(info.emoji); } catch { /* invalid emoji, skip */ }
           }
           return button;
         })
@@ -194,7 +189,7 @@ const createTicketHandler = {
 
       const categoryText = typeInfo ? `${typeInfo.emoji} **${typeInfo.label}**` : '**Support**';
       await interaction.reply({
-        content: `Kategori: ${categoryText}\n**Pilih tingkat prioritas untuk ticket kamu:**`,
+        content: `Category: ${categoryText}\n**Select the priority level for your ticket:**`,
         components: [priorityRow],
         flags: MessageFlags.Ephemeral,
       });
@@ -242,7 +237,6 @@ const createTicketModalHandler = {
         priority
       );
 
-      // Kirim auto-message ke dalam channel ticket yang baru dibuat (2 pesan terpisah)
       if (channel) {
         const autoMsgByType = {
           donation: config.ticketAutoMsgDonation,
@@ -253,17 +247,15 @@ const createTicketModalHandler = {
         const staffMention = config.ticketStaffRoleId ? ` <@&${config.ticketStaffRoleId}>` : '';
         const customAutoMsg = autoMsgByType[ticketType]?.trim();
 
-        // Message pertama
         await channel.send({
-          content: `Halo ${interaction.user}, terima kasih sudah memakai layanan support tickets (**${typeLabel}**).${staffMention}`,
+          content: `Hello ${interaction.user}, thank you for using our support ticket service (**${typeLabel}**).${staffMention}`,
           allowedMentions: config.ticketStaffRoleId
             ? { roles: [config.ticketStaffRoleId], users: [interaction.user.id] }
             : { users: [interaction.user.id] },
         }).catch(() => {});
 
-        // Message kedua
         await channel.send({
-          content: customAutoMsg || 'Mohon tunggu sebentar, staff kami akan segera membalas ticket kamu.',
+          content: customAutoMsg || 'Please wait a moment, our staff will respond to your ticket shortly.',
         }).catch(() => {});
       }
 
