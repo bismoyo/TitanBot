@@ -1,10 +1,9 @@
-import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
+import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed } from '../utils/embeds.js';
 import {
   createDonationTicket,
   closeDonationTicket,
   claimDonationTicket,
-  updateDonationPriority,
   unclaimDonationTicket,
   reopenDonationTicket,
   deleteDonationTicket,
@@ -17,7 +16,6 @@ import { InteractionHelper } from '../utils/interactionHelper.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
 import { replyUserError, ErrorTypes, handleInteractionError, createError } from '../utils/errorHandler.js';
 import { getDonationPermissionContext } from '../utils/ticket/donationPermissions.js';
-import { PRIORITY_MAP } from '../utils/helpers.js';
 
 async function ensureGuildContext(interaction) {
   if (interaction.inGuild()) return true;
@@ -65,41 +63,6 @@ const createDonationHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const parts = interaction.customId.split(':');
-      const mode = parts[1];
-
-      // Langkah 2: User sudah memilih priority -> buka modal detail donasi
-      if (mode === 'priority') {
-        const selectedPriority = parts[2];
-
-        if (!PRIORITY_MAP[selectedPriority]) {
-          await interaction.update({
-            content: '❌ Prioritas tidak valid. Silakan klik tombol buat donation ticket lagi.',
-            components: [],
-          });
-          return;
-        }
-
-        const info = PRIORITY_MAP[selectedPriority];
-
-        const modal = new ModalBuilder()
-          .setCustomId(`create_donation_modal:${selectedPriority}`)
-          .setTitle(`Donation Ticket (${info.label || selectedPriority})`.slice(0, 45));
-
-        const reasonInput = new TextInputBuilder()
-          .setCustomId('reason')
-          .setLabel('Donation details (Package / Amount / IGN)')
-          .setStyle(TextInputStyle.Paragraph)
-          .setPlaceholder('Example: Package VIP, In-Game Name, Payment Method...')
-          .setRequired(true)
-          .setMaxLength(1000);
-
-        modal.addComponents(new ActionRowBuilder().addComponents(reasonInput));
-        await interaction.showModal(modal);
-        return;
-      }
-
-      // Langkah 1: User klik tombol Create Donation Ticket
       const rateLimitKey = `${interaction.user.id}:create_donation`;
       const allowed = await checkRateLimit(rateLimitKey, 3, 60000);
       if (!allowed) {
@@ -118,28 +81,20 @@ const createDonationHandler = {
         });
       }
 
-      const priorityRow = new ActionRowBuilder().addComponents(
-        Object.entries(PRIORITY_MAP).slice(0, 5).map(([value, info]) => {
-          const button = new ButtonBuilder()
-            .setCustomId(`create_donation:priority:${value}`)
-            .setLabel(info.label || value)
-            .setStyle(
-              value === 'urgent' ? ButtonStyle.Danger
-                : value === 'high' ? ButtonStyle.Primary
-                : ButtonStyle.Secondary
-            );
-          if (info.emoji) {
-            try { button.setEmoji(info.emoji); } catch {}
-          }
-          return button;
-        })
-      );
+      const modal = new ModalBuilder()
+        .setCustomId('create_donation_modal')
+        .setTitle('Create Donation Ticket');
 
-      await interaction.reply({
-        content: 'Kategori: 💎 **Donation**\n**Pilih tingkat prioritas untuk donation ticket kamu:**',
-        components: [priorityRow],
-        flags: MessageFlags.Ephemeral,
-      });
+      const reasonInput = new TextInputBuilder()
+        .setCustomId('reason')
+        .setLabel('Donation details (Package / Amount / IGN)')
+        .setStyle(TextInputStyle.Paragraph)
+        .setPlaceholder('Example: Package VIP, In-Game Name, Payment Method...')
+        .setRequired(true)
+        .setMaxLength(1000);
+
+      modal.addComponents(new ActionRowBuilder().addComponents(reasonInput));
+      await interaction.showModal(modal);
     } catch (error) {
       logger.error('Error in create donation flow:', error);
       if (!interaction.replied && !interaction.deferred) {
@@ -151,24 +106,12 @@ const createDonationHandler = {
 
 const createDonationModalHandler = {
   name: 'create_donation_modal',
-  async execute(interaction, client, args) {
+  async execute(interaction, client) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const parts = interaction.customId.split(':');
-      const priority = parts[1] ?? args?.[0] ?? 'none';
-
-      if (!PRIORITY_MAP[priority]) {
-        await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'Invalid ticket priority. Please try creating the ticket again.' });
-        return;
-      }
-
-      if (interaction.isFromMessage?.()) {
-        await interaction.deferUpdate();
-      } else {
-        const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-        if (!deferSuccess) return;
-      }
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
 
       const reason = interaction.fields.getTextInputValue('reason');
       const config = await getGuildConfig(client, interaction.guildId);
@@ -178,8 +121,7 @@ const createDonationModalHandler = {
         interaction.guild,
         interaction.member,
         categoryId,
-        reason,
-        priority
+        reason
       );
 
       if (channel) {
@@ -198,17 +140,16 @@ const createDonationModalHandler = {
         }).catch(() => {});
       }
 
-      const info = PRIORITY_MAP[priority];
       await interaction.editReply({
         content: null,
         components: [],
         embeds: [successEmbed(
           'Donation Ticket Created',
-          `Your donation ticket has been created in ${channel}!\n**Priority:** ${info.emoji ? `${info.emoji} ` : ''}${info.label || priority}`
+          `Your donation ticket has been created in ${channel}!`
         )]
       });
     } catch (error) {
-      await handleInteractionError(interaction, error, { type: 'button', handler: 'donation', customId: interaction.customId });
+      await handleInteractionError(interaction, error, { type: 'modal', handler: 'donation', customId: interaction.customId });
     }
   }
 };
@@ -280,31 +221,6 @@ const claimDonationHandler = {
     } catch (error) {
       logger.error('Error claiming donation ticket:', error);
       await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while claiming the donation ticket.' }).catch(() => {});
-    }
-  }
-};
-
-const priorityDonationHandler = {
-  name: 'donation_priority',
-  async execute(interaction, client, args) {
-    try {
-      if (!(await ensureGuildContext(interaction))) return;
-      await assertDonationPermission(interaction, client, 'change donation priority', {}, 2000);
-
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
-
-      const priority = args?.[0];
-      if (!priority) {
-        await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'A priority value is required.' });
-        return;
-      }
-
-      await updateDonationPriority(interaction.channel, priority, interaction.user);
-      await interaction.editReply({ embeds: [successEmbed('Priority Updated', `Donation ticket priority set to **${priority.toUpperCase()}**.`)] });
-    } catch (error) {
-      logger.error('Error updating donation priority:', error);
-      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while updating the priority.' }).catch(() => {});
     }
   }
 };
@@ -436,7 +352,6 @@ export {
   closeDonationModalHandler,
   closeDonationHandler,
   claimDonationHandler,
-  priorityDonationHandler,
   pinDonationHandler,
   unclaimDonationHandler,
   reopenDonationHandler,
