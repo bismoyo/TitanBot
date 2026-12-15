@@ -764,49 +764,40 @@ const donationCheckPaymentHandler = {
 
 const donationCancelInvoiceHandler = {
   name: 'donation_cancel_invoice',
-  async execute(interaction, _client, args) {
+  async execute(interaction, client) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'cancel this donation invoice', { allowTicketCreator: true }, 2000);
 
-      const parts = interaction.customId.split(':');
-      const welcomeMessageId = args?.[0] ?? parts[1] ?? '';
       const oldEmbed = interaction.message?.embeds?.[0];
 
-      if (welcomeMessageId && interaction.channel) {
-        const welcomeMsg = await interaction.channel.messages.fetch(welcomeMessageId).catch(() => null);
-        if (welcomeMsg) {
-          await welcomeMsg.edit({
-            components: [buildWelcomeActionRow({ formSubmitted: false })],
-          }).catch(() => {});
-        }
-      }
+      if (oldEmbed) {
+        const updatedFields = oldEmbed.fields.map((f) =>
+          f.name === 'Pembayaran'
+            ? { name: 'Pembayaran', value: 'CANCELLED - Dibatalkan oleh donor', inline: false }
+            : f
+        );
 
-      if (!oldEmbed) {
+        const cancelledEmbed = applyServerBranding(createEmbed({
+          title: 'Invoice dibatalkan',
+          description: `${oldEmbed.description || `Donor: ${interaction.user}`}\n\nInvoice dibatalkan oleh ${interaction.user}. Channel tiket akan dihapus dalam 3 detik.`,
+          color: '#ED4245',
+          fields: updatedFields,
+        }), interaction.guild, '#ED4245');
+
+        await interaction.update({
+          embeds: [cancelledEmbed],
+          components: [],
+        });
+      } else {
         await interaction.deferUpdate();
-        return;
       }
 
-      const updatedFields = oldEmbed.fields.map((f) =>
-        f.name === 'Pembayaran'
-          ? { name: 'Pembayaran', value: 'CANCELLED - Dibatalkan sebelum konfirmasi', inline: false }
-          : f
-      );
-
-      const cancelledEmbed = applyServerBranding(createEmbed({
-        title: 'Invoice dibatalkan',
-        description: `${oldEmbed.description || `Donor: ${interaction.user}`}\n\nInvoice dibatalkan oleh ${interaction.user} sebelum konfirmasi.`,
-        color: '#ED4245',
-        fields: updatedFields,
-      }), interaction.guild, '#ED4245');
-
-      await interaction.update({
-        embeds: [cancelledEmbed],
-        components: [],
-      });
+      await deleteDonationTicket(interaction.channel, interaction.member);
     } catch (error) {
-      logger.error('Error cancelling donation invoice:', error);
+      logger.error('Error cancelling donation invoice and deleting channel:', error);
       if (!interaction.replied && !interaction.deferred) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Gagal membatalkan invoice.' });
+        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Gagal membatalkan invoice dan menghapus channel tiket.' });
       }
     }
   }
