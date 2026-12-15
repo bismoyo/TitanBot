@@ -129,14 +129,14 @@ const createDonationModalHandler = {
         const customAutoMsg = config.ticketAutoMsgDonation?.trim();
 
         await channel.send({
-          content: `Halo ${interaction.user}, terima kasih sudah membuka layanan **Donation Ticket**.${staffMention}`,
+          content: `Hello ${interaction.user}, thank you for opening a **Donation Ticket**.${staffMention}`,
           allowedMentions: config.donationStaffRoleId
             ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
             : { users: [interaction.user.id] },
         }).catch(() => {});
 
         await channel.send({
-          content: customAutoMsg || 'Mohon tunggu sebentar, staff/admin kami akan segera memproses donasi kamu.',
+          content: customAutoMsg || 'Please wait a moment, our staff/admin will process your donation shortly.',
         }).catch(() => {});
       }
 
