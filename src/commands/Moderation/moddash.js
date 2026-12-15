@@ -129,7 +129,7 @@ function buildModDashboardPayload(guild, channel, statusNote = null) {
         .addFields(
             { name: 'Member', value: '`Ban` • `Kick` • `Unban` • `Untimeout` • `DM`', inline: false },
             { name: 'Channel', value: '`Lock Toggle` • `Purge` • `Say`', inline: false },
-            { name: 'Catatan & Riwayat', value: '`Warn` • `Warnings` • `Note +` • `Note View` • `Cases`', inline: false },
+            { name: 'Catatan & Riwayat', value: '`Warn` • `Warns` • `Note +` • `Notes` • `Cases`', inline: false },
             { name: 'Mass Action', value: '`Masskick` • `Massban`', inline: false },
         )
         .setFooter({ text: 'Sesi dashboard aktif 10 menit' })
@@ -551,9 +551,36 @@ async function handleButtonAction(btnInteraction, rootInteraction, guild, client
 
         const targetId = submitted.fields.getTextInputValue('target_id').trim();
         const reason = (submitted.fields.getTextInputValue('reason') || 'Unban via dashboard').trim();
-        await guild.members.unban(targetId, `[${submitted.user.tag}] ${reason}`);
+
+        const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+        if (!me?.permissions.has(PermissionFlagsBits.BanMembers)) {
+            return submitted.editReply({ embeds: [errorEmbed('Izin Kurang', 'Bot tidak memiliki izin **Ban Members**.')] });
+        }
+        if (!/^\d{15,22}$/.test(targetId)) {
+            return submitted.editReply({ embeds: [errorEmbed('ID Tidak Valid', 'Masukkan User ID yang valid (15-22 digit).')] });
+        }
+
+        try {
+            await guild.members.unban(targetId, `[${submitted.user.tag}] ${reason}`);
+        } catch (err) {
+            logger.warn(`ModDash UNBAN failed for ${targetId} by ${submitted.user.tag}:`, err);
+            const message =
+                err?.code === 10026
+                    ? `User ID \`${targetId}\` tidak ditemukan pada daftar ban server ini.`
+                    : `Gagal melakukan unban untuk \`${targetId}\`: ${err.message || 'Unknown error'}`;
+            return submitted.editReply({ embeds: [errorEmbed('Gagal Unban', message)] });
+        }
+
         const caseId = createCaseId('UNBAN');
-        await recordModCase(client, guild.id, { caseId, type: 'UNBAN', targetId, moderatorId: submitted.user.id, moderatorTag: submitted.user.tag, reason });
+        await recordModCase(client, guild.id, {
+            caseId,
+            type: 'UNBAN',
+            targetId,
+            moderatorId: submitted.user.id,
+            moderatorTag: submitted.user.tag,
+            reason,
+        });
+        logger.info(`ModDash UNBAN [${caseId}]: ${targetId} by ${submitted.user.tag}`);
         await submitted.editReply({ embeds: [successEmbed('Unban Berhasil', `✅ User \`${targetId}\` (\`${caseId}\`) telah di-unban.`)] });
         await refreshDashboard(rootInteraction, guild, submitted.channel, `Unban \`${targetId}\``);
         return;
