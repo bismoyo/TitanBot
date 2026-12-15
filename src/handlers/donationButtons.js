@@ -40,6 +40,7 @@ const STATUS_LIGHTS = {
 
 const agreedDonationMessages = new Set();
 const agreedDonationChannels = new Set();
+const agreedTermsInteractions = new Map();
 const savedDonationTranscripts = new Map();
 
 function hasAgreedDonationTerms(messageId, channelId) {
@@ -616,6 +617,8 @@ const donationTermsAgreeHandler = {
         embeds: [agreedEmbed],
         components: [],
       });
+
+      agreedTermsInteractions.set(`${interaction.channelId}:${interaction.user.id}`, interaction);
     } catch (error) {
       logger.error('Error agreeing donation terms:', error);
       if (!interaction.replied && !interaction.deferred) {
@@ -693,6 +696,13 @@ const donationFormModalHandler = {
       if (!(await ensureGuildContext(interaction))) return;
 
       await interaction.deferUpdate();
+
+      const termsInteractionKey = `${interaction.channelId}:${interaction.user.id}`;
+      const previousTermsInteraction = agreedTermsInteractions.get(termsInteractionKey);
+      if (previousTermsInteraction) {
+        await previousTermsInteraction.deleteReply().catch(() => {});
+        agreedTermsInteractions.delete(termsInteractionKey);
+      }
 
       const ign = interaction.fields.getTextInputValue('ign').trim();
       const packageAmount = interaction.fields.getTextInputValue('package_amount').trim();
