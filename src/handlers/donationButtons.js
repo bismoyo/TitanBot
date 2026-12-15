@@ -257,12 +257,7 @@ function formatIdr(amount) {
 
 function extractFieldValue(embed, fieldName, fallback = '-') {
   const found = embed?.fields?.find((f) => f.name === fieldName);
-  if (!found?.value) return fallback;
-  const lines = String(found.value).split('\n').map((l) => l.trim()).filter(Boolean);
-  if (lines.length >= 2 && /^ign$/i.test(lines[0])) {
-    return lines.slice(1).join(' ').replace(/^`+|`+$/g, '').trim();
-  }
-  return found.value.trim();
+  return found?.value?.trim() || fallback;
 }
 
 function extractPayoraVisuals(payoraData = {}) {
@@ -351,6 +346,7 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
     ? String(payoraInfo.transactionId)
     : `AZ-${interaction.channelId.slice(-6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
 
+  const ign = extractFieldValue(oldEmbed, 'In-Game Name / ID');
   const packageText = extractFieldValue(oldEmbed, 'Package / Total');
   const notes = extractFieldValue(oldEmbed, 'Notes');
 
@@ -793,7 +789,7 @@ const donationFormModalHandler = {
         description: `Hello ${interaction.user}\nPlease click **QRIS** or **PayPal** below to choose your payment method, then press **Confirm Donation**.`,
         color: '#57F287',
         fields: [
-          { name: 'In-Game Name / ID', value: `IGN\n${ign}`, inline: true },
+          { name: 'In-Game Name / ID', value: ign, inline: true },
           { name: 'Package / Total', value: packageAmount, inline: true },
           { name: 'Payment Method', value: 'Not selected yet', inline: true },
           { name: 'Notes', value: notes, inline: false },
@@ -1489,4 +1485,106 @@ const pinDonationHandler = {
       });
     } catch (error) {
       logger.error('Error pinning/unpinning donation ticket:', error);
-      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to pin/unpin the
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to pin/unpin the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+const unclaimDonationHandler = {
+  name: 'donation_unclaim',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'unclaim donation tickets', {}, 2000);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      await unclaimDonationTicket(interaction.channel, interaction.member);
+      const unclaimedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Unclaimed', 'This donation ticket has been unclaimed.'),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [unclaimedEmbed] });
+    } catch (error) {
+      logger.error('Error unclaiming donation ticket:', error);
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while unclaiming the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+const reopenDonationHandler = {
+  name: 'donation_reopen',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'reopen donation tickets', {}, 2000);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      const { openCategoryMoveFailed } = await reopenDonationTicket(interaction.channel, interaction.member);
+      let reopenMessage = 'This donation ticket has been reopened.';
+      if (openCategoryMoveFailed) {
+        reopenMessage += ' Note: Could not move the channel back to the open donations category.';
+      }
+      const reopenedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Reopened', reopenMessage),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [reopenedEmbed] });
+    } catch (error) {
+      logger.error('Error reopening donation ticket:', error);
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while reopening the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+const deleteDonationHandler = {
+  name: 'donation_delete',
+  async execute(interaction, client) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+      await assertDonationPermission(interaction, client, 'delete donation tickets', {}, 2000);
+      clearInvoiceExpiryTimer(interaction.channelId);
+
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
+
+      await deleteDonationTicket(interaction.channel, interaction.member);
+      const deletedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Deleted', 'This donation ticket will be deleted shortly.'),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [deletedEmbed] });
+    } catch (error) {
+      logger.error('Error deleting donation ticket:', error);
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while deleting the donation ticket.' }).catch(() => {});
+    }
+  },
+};
+
+export default createDonationHandler;
+export {
+  donationTermsHandler,
+  donationTermsAgreeHandler,
+  openDonationFormHandler,
+  donationFormModalHandler,
+  donationSelectPaymentHandler,
+  donationCheckPaymentHandler,
+  donationOrderClaimHandler,
+  donationOrderCompleteHandler,
+  donationViewTranscriptHandler,
+  donationCancelInvoiceHandler,
+  donationConfirmOrderHandler,
+  closeDonationModalHandler,
+  closeDonationHandler,
+  claimDonationHandler,
+  pinDonationHandler,
+  unclaimDonationHandler,
+  reopenDonationHandler,
+  deleteDonationHandler,
+};
