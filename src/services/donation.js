@@ -14,7 +14,6 @@ import { createEmbed } from '../utils/embeds.js';
 import { logDonationEvent } from '../utils/ticket/donationLogging.js';
 import { createError, ErrorTypes } from '../utils/errorHandler.js';
 import { ensureTypedServiceError, wrapServiceBoundary } from '../utils/serviceErrorBoundary.js';
-import { PRIORITY_MAP } from '../utils/helpers.js';
 
 const TICKET_DELETE_DELAY_MS = 3000;
 const TICKET_DELETE_DELAY_SECONDS = Math.floor(TICKET_DELETE_DELAY_MS / 1000);
@@ -76,10 +75,9 @@ export const getUserDonationCount = wrapServiceBoundary(async function getUserDo
   context: {},
 });
 
-export async function createDonationTicket(guild, member, categoryId, reason = 'No reason provided', priority = 'none') {
+export async function createDonationTicket(guild, member, categoryId, reason = 'No reason provided') {
   try {
     const config = await getGuildConfig(guild.client, guild.id);
-    const ticketConfig = config.tickets || {};
 
     const maxTicketsPerUser = config.maxDonationsPerUser ?? 3;
     const currentTicketCount = await getUserDonationCount(guild.id, member.id);
@@ -114,14 +112,7 @@ export async function createDonationTicket(guild, member, categoryId, reason = '
     }
 
     const ticketNumber = await incrementTicketCounter(guild.id);
-    let channelName = `donation-${ticketNumber}`;
-
-    if (priority !== 'none') {
-      const priorityInfo = PRIORITY_MAP[priority];
-      if (priorityInfo) {
-        channelName = `${priorityInfo.emoji} ${channelName}`;
-      }
-    }
+    const channelName = `donation-${ticketNumber}`;
 
     const channel = await guild.channels.create({
       name: channelName,
@@ -161,18 +152,15 @@ export async function createDonationTicket(guild, member, categoryId, reason = '
       createdAt: new Date().toISOString(),
       status: 'open',
       claimedBy: null,
-      priority: priority || 'none',
       reason,
     };
 
     await saveTicketData(guild.id, channel.id, ticketData);
 
-    const priorityInfo = PRIORITY_MAP[priority] || PRIORITY_MAP.none;
-
     const embed = createEmbed({
       title: `Donation #${ticketNumber}`,
-      description: `${member.toString()}, thanks for creating a donation ticket!\n\n**Details:** ${reason}\n**Priority:** ${priorityInfo.emoji} ${priorityInfo.label}`,
-      color: priorityInfo.color,
+      description: `${member.toString()}, thanks for creating a donation ticket!\n\n**Details:** ${reason}`,
+      color: '#57F287',
       fields: [
         { name: 'Status', value: '🟢 Open', inline: true },
         { name: 'Claimed By', value: 'Not claimed', inline: true },
@@ -181,21 +169,6 @@ export async function createDonationTicket(guild, member, categoryId, reason = '
     });
 
     const row = buildDonationControlRow();
-
-    if (ticketConfig.enablePriority) {
-      row.addComponents(
-        new ButtonBuilder()
-          .setCustomId('donation_priority:low')
-          .setLabel('Low')
-          .setStyle(ButtonStyle.Secondary)
-          .setEmoji('🔵'),
-        new ButtonBuilder()
-          .setCustomId('donation_priority:high')
-          .setLabel('High')
-          .setStyle(ButtonStyle.Danger)
-          .setEmoji('🔴')
-      );
-    }
 
     const staffMention = config.donationStaffRoleId ? ` <@&${config.donationStaffRoleId}>` : '';
     const messageContent = `${member.toString()}${staffMention}`;
@@ -218,7 +191,6 @@ export async function createDonationTicket(guild, member, categoryId, reason = '
         userId: member.id,
         executorId: member.id,
         reason: reason,
-        priority: priority || 'none',
         metadata: {
           channelId: channel.id,
           categoryName: category?.name || 'Default'
@@ -778,88 +750,5 @@ export async function unclaimDonationTicket(channel, unclaimer) {
     return ticketData;
   } catch (error) {
     rethrowDonationError(error, 'unclaimDonationTicket', 'Failed to unclaim donation ticket. Please try again in a moment.', { guildId: channel?.guild?.id, channelId: channel?.id, unclaimerId: unclaimer?.id });
-  }
-}
-
-export async function updateDonationPriority(channel, priority, updater) {
-  try {
-    const ticketData = requireDonationTicket(await getTicketData(channel.guild.id, channel.id), channel);
-
-    const priorityInfo = PRIORITY_MAP[priority];
-    if (!priorityInfo) {
-      donationUserError(
-        'Invalid priority level',
-        'Invalid priority level.',
-        ErrorTypes.VALIDATION,
-        { channelId: channel.id, priority, operation: 'updateDonationPriority' }
-      );
-    }
-
-    const previousPriority = ticketData.priority;
-    ticketData.priority = priority;
-    ticketData.priorityUpdatedBy = updater.id;
-    ticketData.priorityUpdatedAt = new Date().toISOString();
-
-    await saveTicketData(channel.guild.id, channel.id, ticketData);
-
-    const currentName = channel.name;
-    const priorityEmojis = [...new Set(Object.values(PRIORITY_MAP).map((item) => item.emoji).filter(Boolean))];
-    const escapedPriorityEmojis = priorityEmojis.map((emoji) => emoji.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const cleanName = escapedPriorityEmojis.length > 0
-      ? currentName.replace(new RegExp(`(?:${escapedPriorityEmojis.join('|')})`, 'g'), '').trim()
-      : currentName.trim();
-    const newName = priority === 'none' ? cleanName : `${priorityInfo.emoji} ${cleanName}`;
-
-    if (newName && newName !== currentName) {
-      await channel.setName(newName).catch(() => {});
-    }
-
-    const messages = await channel.messages.fetch();
-    const ticketMessage = messages.find(m =>
-      m.embeds.length > 0 &&
-      m.embeds[0].title?.startsWith('Donation #')
-    );
-
-    if (ticketMessage) {
-      const embed = ticketMessage.embeds[0];
-      const updatedEmbed = createEmbed({
-        title: embed.title || 'Donation Ticket',
-        description: embed.description?.split('\n**Priority:**')[0] + `\n**Priority:** ${priorityInfo.emoji} ${priorityInfo.label}`,
-        color: priorityInfo.color,
-        fields: embed.fields || [],
-        footer: embed.footer
-      });
-
-      await ticketMessage.edit({ embeds: [updatedEmbed] });
-    }
-
-    const updateEmbed = createEmbed({
-      title: 'Priority Updated',
-      description: `📊 Donation ticket priority updated to **${priorityInfo.emoji} ${priorityInfo.label}** by ${updater}`,
-      color: priorityInfo.color
-    });
-
-    await channel.send({ embeds: [updateEmbed] });
-
-    await logDonationEvent({
-      client: channel.client,
-      guildId: channel.guild.id,
-      event: {
-        type: 'priority',
-        ticketId: channel.id,
-        ticketNumber: ticketData.id,
-        userId: ticketData.userId,
-        executorId: updater.id,
-        priority: priority,
-        metadata: {
-          previousPriority,
-          updatedAt: ticketData.priorityUpdatedAt
-        }
-      }
-    });
-
-    return ticketData;
-  } catch (error) {
-    rethrowDonationError(error, 'updateDonationPriority', 'Failed to update donation priority. Please try again in a moment.', { guildId: channel?.guild?.id, channelId: channel?.id, updaterId: updater?.id, priority });
   }
 }
