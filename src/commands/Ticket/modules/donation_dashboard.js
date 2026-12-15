@@ -228,6 +228,12 @@ function buildDashboardEmbed(config, guild, panelStatus = null) {
 
     const rawMsg = config.donationPanelMessage || 'Click the button below to create a donation ticket.';
     const panelMsg = `\`${rawMsg.length > 60 ? rawMsg.substring(0, 60) + '…' : rawMsg}\``;
+
+    const rawTerms = config.donationTermsMessage || config.ticketAutoMsgDonation || '';
+    const termsPreview = rawTerms
+        ? `\`${rawTerms.replace(/\n+/g, ' ').slice(0, 70)}${rawTerms.length > 70 ? '…' : ''}\``
+        : '`Default Terms & Conditions`';
+
     const btnLabel = `\`${config.donationButtonLabel || 'Create Donation Ticket'}\``;
 
     const bannerUrlVal = isValidHttpUrl(config.donationPanelBannerUrl)
@@ -252,6 +258,7 @@ function buildDashboardEmbed(config, guild, panelStatus = null) {
             { name: 'Closed Category', value: closedCategory, inline: true },
             { name: '\u200B', value: '\u200B', inline: true },
             { name: 'Panel Message', value: panelMsg, inline: false },
+            { name: 'Terms & Conditions', value: termsPreview, inline: false },
             { name: 'Button Label', value: btnLabel, inline: true },
             { name: 'Banner URL', value: bannerUrlVal, inline: true },
             { name: 'Website URL', value: webUrlVal, inline: true },
@@ -281,6 +288,11 @@ function buildSelectMenu(guildId) {
                 .setDescription('Change the message displayed on the donation panel')
                 .setValue('panel_message')
                 .setEmoji('📝'),
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Edit Terms & Conditions')
+                .setDescription('Create or edit the Terms & Conditions shown when the T&C button is clicked')
+                .setValue('terms_message')
+                .setEmoji('📜'),
             new StringSelectMenuOptionBuilder()
                 .setLabel('Upload Banner Image')
                 .setDescription('Drop file gambar di modal untuk dijadikan banner panel')
@@ -400,6 +412,9 @@ export default {
                         case 'panel_message':
                             await handlePanelMessage(selectInteraction, interaction, guildConfig, guildId, client);
                             break;
+                        case 'terms_message':
+                            await handleTermsMessage(selectInteraction, interaction, guildConfig, guildId, client);
+                            break;
                         case 'panel_banner_upload':
                             await handlePanelBannerUpload(selectInteraction, interaction, guildConfig, guildId, client);
                             break;
@@ -483,6 +498,57 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
 
     await submitted.reply({
         embeds: [successEmbed('✅ Panel Message Updated', `Panel message updated.${panelUpdated ? '\nLive panel refreshed.' : ''}`)],
+        flags: MessageFlags.Ephemeral,
+    });
+    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+}
+
+async function handleTermsMessage(selectInteraction, rootInteraction, guildConfig, guildId, client) {
+    const defaultTermsText = [
+        '1. All donations are voluntary to support server maintenance and development.',
+        '2. Processed donations are non-refundable.',
+        '3. Ensure your In-Game Name (IGN) / Account ID and package details are correct.',
+        '4. Only transfer to official payment channels provided in this ticket.',
+    ].join('\n');
+
+    const modal = new ModalBuilder()
+        .setCustomId('donation_cfg_terms_msg')
+        .setTitle('📜 Edit Terms & Conditions')
+        .addComponents(
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('terms_msg_input')
+                    .setLabel('Terms & Conditions Text')
+                    .setStyle(TextInputStyle.Paragraph)
+                    .setValue(guildConfig.donationTermsMessage || guildConfig.ticketAutoMsgDonation || defaultTermsText)
+                    .setMaxLength(2000)
+                    .setMinLength(1)
+                    .setRequired(true)
+                    .setPlaceholder('Enter your Terms & Conditions rules here...'),
+            ),
+        );
+
+    await selectInteraction.showModal(modal);
+    const submitted = await selectInteraction
+        .awaitModalSubmit({
+            filter: i => i.customId === 'donation_cfg_terms_msg' && i.user.id === selectInteraction.user.id,
+            time: 120_000,
+        })
+        .catch(() => null);
+
+    if (!submitted) return;
+
+    const newTerms = submitted.fields.getTextInputValue('terms_msg_input').trim();
+    guildConfig.donationTermsMessage = newTerms;
+    await setGuildConfig(client, guildId, guildConfig);
+
+    await submitted.reply({
+        embeds: [
+            successEmbed(
+                '✅ Terms & Conditions Updated',
+                'The Terms & Conditions text for donation tickets has been saved and will appear when users click **Terms & Conditions**.',
+            ),
+        ],
         flags: MessageFlags.Ephemeral,
     });
     await refreshDashboard(rootInteraction, guildConfig, guildId, client);
@@ -971,6 +1037,7 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
         'donationCategoryId',
         'donationClosedCategoryId',
         'donationPanelMessage',
+        'donationTermsMessage',
         'donationPanelBannerUrl',
         'donationPanelWebUrl',
         'donationButtonLabel',
