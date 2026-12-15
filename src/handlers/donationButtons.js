@@ -510,14 +510,13 @@ const createDonationHandler = {
         await setChannelStatusLight(channel, 'unpaid');
         const staffMention = config.donationStaffRoleId ? ` <@&${config.donationStaffRoleId}>` : '';
 
-        const welcomeEmbed = applyServerBranding(createEmbed({
+       const welcomeEmbed = applyServerBranding(createEmbed({
           title: 'Donation Ticket',
           description: [
             'Welcome! Before your donation is processed:',
             '',
             '1. Read **Terms & Conditions**, then press **I Agree**.',
             '2. Press **Fill Donation Form** and complete the required details.',
-            '3. Choose **QRIS** or **PayPal**, cek pembayaran jika memakai QRIS, lalu press **Confirm Donation**.',
           ].join('\n'),
           color: '#57F287',
         }), interaction.guild, '#57F287');
