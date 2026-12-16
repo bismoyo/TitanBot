@@ -563,14 +563,14 @@ function buildStaffProcessRow({ claimed = false, completed = false } = {}) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('donation_order_claim')
-      .setLabel(claimed ? 'Claimed' : 'Claim')
-      .setStyle(ButtonStyle.Danger)
+      .setLabel('Staff: PROSES')
+      .setStyle(ButtonStyle.Primary)
       .setDisabled(claimed || completed),
     new ButtonBuilder()
       .setCustomId('donation_order_complete')
-      .setLabel('Selesai')
+      .setLabel('Staff: SELESAI')
       .setStyle(ButtonStyle.Success)
-      .setDisabled(completed),
+      .setDisabled(!claimed || completed),
   );
 }
 
@@ -1103,7 +1103,7 @@ const donationCheckPaymentHandler = {
         const paidEmbed = applyServerBranding(
           createEmbed({
             title: 'Pembayaran Diterima — Menunggu Diproses Staff',
-            description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nPembayaran QRIS telah terverifikasi. Tiket dibiarkan terbuka; staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
+            description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nPembayaran QRIS telah terverifikasi. Tiket dibiarkan terbuka; staf silakan klik **Staff: PROSES** untuk memproses lalu **Staff: SELESAI** setelah donasi dikirim.`,
             color: '#57F287',
             fields: updatedFields,
           }),
@@ -1195,7 +1195,7 @@ const donationOrderClaimHandler = {
         const updatedEmbed = applyServerBranding(
           createEmbed({
             title: 'Donasi Sedang Diproses',
-            description: `${oldEmbed.description || ''}\n\nSedang diproses oleh ${interaction.user} (**ON PROCESS**). Klik **Selesai** setelah donasi dikirim.`,
+            description: `${oldEmbed.description || ''}\n\nSedang diproses oleh ${interaction.user} (**ON PROCESS**). Klik **Staff: SELESAI** setelah donasi dikirim.`,
             color: '#FEE75C',
             fields: oldEmbed.fields,
           }),
@@ -1216,7 +1216,7 @@ const donationOrderClaimHandler = {
       await safeSendInteractionReply(interaction, {
         embeds: [
           applyServerBranding(
-            successEmbed('Order Claimed', 'Kamu telah meng-claim donasi ini. Status channel diperbarui menjadi **ON PROCESS**.'),
+            successEmbed('Order Diproses', 'Kamu telah mengambil proses donasi ini (**ON PROCESS**). Tombol **Staff: SELESAI** sekarang aktif.'),
             interaction.guild,
             '#FEE75C'
           ),
@@ -1228,8 +1228,8 @@ const donationOrderClaimHandler = {
         embeds: [
           applyServerBranding(
             createEmbed({
-              title: 'Gagal Claim Donasi',
-              description: error.userMessage || error.message || 'Terjadi kesalahan saat meng-claim donasi.',
+              title: 'Gagal Memproses Donasi',
+              description: error.userMessage || error.message || 'Terjadi kesalahan saat memproses donasi.',
               color: '#ED4245',
             }),
             interaction.guild,
@@ -1282,7 +1282,7 @@ const donationOrderCompleteHandler = {
         const completedEmbed = applyServerBranding(
           createEmbed({
             title: 'Donasi Selesai Dikirim',
-            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Selesai** oleh ${interaction.user}. Tiket akan dihapus otomatis dalam 3 detik.`,
+            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Staff: SELESAI** oleh ${interaction.user}. Tiket akan dihapus otomatis dalam 3 detik.`,
             color: '#57F287',
             fields: oldEmbed.fields,
           }),
@@ -1544,7 +1544,7 @@ const donationConfirmOrderHandler = {
 
         const confirmedEmbed = applyServerBranding(createEmbed({
           title: 'Konfirmasi pembayaran dikirim',
-          description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nPembayaran dikonfirmasi. Staf silakan klik **Claim** untuk memproses lalu **Selesai** setelah donasi dikirim.`,
+          description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nPembayaran dikonfirmasi. Staf silakan klik **Staff: PROSES** untuk memproses lalu **Staff: SELESAI** setelah donasi dikirim.`,
           color: '#57F287',
           fields: updatedFields,
         }), interaction.guild, '#57F287');
