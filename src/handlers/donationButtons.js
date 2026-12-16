@@ -263,19 +263,27 @@ function escapeRegExp(str) {
 
 function extractFieldValue(embed, fieldName, fallback = '-') {
   const found = embed?.fields?.find((f) => f.name === fieldName);
-  if (found?.value?.trim()) return found.value.trim();
+  if (found?.value?.trim()) {
+    return found.value.replace(/`/g, '').trim();
+  }
 
   const desc = embed?.description || '';
   const aliasMap = {
-    'Package / Total': ['Paket / Nominal', 'Package / Total'],
+    'Package / Total': ['Paket / Nominal', 'Produk / Paket', 'Package / Total'],
     'In-Game Name / ID': ['In-Game Name / ID'],
     'Notes': ['Catatan', 'Notes'],
   };
   const labels = aliasMap[fieldName] || [fieldName];
+
   for (const label of labels) {
-    const pattern = new RegExp(`\\*\\*${escapeRegExp(label)}\\*\\*\\n([^\\n]+)`);
-    const match = desc.match(pattern);
-    if (match?.[1]?.trim()) return match[1].trim();
+    const escaped = escapeRegExp(label);
+    // Format 1: **Label:** `nilai` atau **Label:** nilai
+    const inlineMatch = desc.match(new RegExp(`\\*\\*${escaped}:\\*\\*\\s*\`?([^\`\\n]+)\`?`));
+    if (inlineMatch?.[1]?.trim()) return inlineMatch[1].trim();
+
+    // Format 2: **Label**\nnilai
+    const blockMatch = desc.match(new RegExp(`\\*\\*${escaped}\\*\\*\\n\`?([^\`\\n]+)\`?`));
+    if (blockMatch?.[1]?.trim()) return blockMatch[1].trim();
   }
 
   return fallback;
@@ -367,8 +375,9 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
     ? String(payoraInfo.transactionId)
     : `AZ-${interaction.channelId.slice(-6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
 
-  const packageText = extractFieldValue(oldEmbed, 'Package / Total');
-  const notes = extractFieldValue(oldEmbed, 'Notes');
+  const cachedForm = submittedDonationForms.get(String(interaction.channelId));
+  const packageText = cachedForm?.packageAmount || extractFieldValue(oldEmbed, 'Package / Total');
+  const notes = cachedForm?.notes || extractFieldValue(oldEmbed, 'Notes');
 
   const baseAmount = parseAmountNumber(packageText);
   const adminFee = 0;
@@ -919,7 +928,8 @@ const donationSelectPaymentHandler = {
       const expiresAtUnix = Math.floor((Date.now() + INVOICE_TIMEOUT_MS) / 1000);
 
       if (methodKey === 'qris') {
-        const packageText = extractFieldValue(oldEmbed, 'Package / Total', '');
+        const cachedForm = submittedDonationForms.get(String(interaction.channelId));
+        const packageText = cachedForm?.packageAmount || extractFieldValue(oldEmbed, 'Package / Total', '');
         const numericAmount = parseAmountNumber(packageText);
 
         if (!numericAmount) {
@@ -1417,19 +1427,19 @@ const donationConfirmOrderHandler = {
           color: '#57F287',
         }), interaction.guild, '#57F287');
 
-        await interaction.update({
-          components: [buildWelcomeActionRow({ formSubmitted: true, orderConfirmed: true })],
-        });
+        await interaction.deferUpdate();
+        const welcomeMessageId = interaction.message.id;
+        await interaction.message.delete().catch(() => {});
 
         if (summaryMsg) {
           await summaryMsg.edit({
             embeds: [choosePaymentEmbed],
-            components: [buildPaymentSelectionRow(interaction.message.id)],
+            components: [buildPaymentSelectionRow(welcomeMessageId)],
           });
         } else {
           const sentMsg = await interaction.channel.send({
             embeds: [choosePaymentEmbed],
-            components: [buildPaymentSelectionRow(interaction.message.id)],
+            components: [buildPaymentSelectionRow(welcomeMessageId)],
           });
           submittedDonationForms.set(String(interaction.channelId), {
             ign,
