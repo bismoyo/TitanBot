@@ -257,6 +257,10 @@ function formatIdr(amount) {
   return `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
 }
 
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function extractFieldValue(embed, fieldName, fallback = '-') {
   const found = embed?.fields?.find((f) => f.name === fieldName);
   if (found?.value?.trim()) return found.value.trim();
@@ -269,8 +273,8 @@ function extractFieldValue(embed, fieldName, fallback = '-') {
   };
   const labels = aliasMap[fieldName] || [fieldName];
   for (const label of labels) {
-    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const match = desc.match(new RegExp(`\\*\\*${escaped}\\*\\*\\n([^\\n]+)`));
+    const pattern = new RegExp(`\\*\\*${escapeRegExp(label)}\\*\\*\\n([^\\n]+)`);
+    const match = desc.match(pattern);
     if (match?.[1]?.trim()) return match[1].trim();
   }
 
