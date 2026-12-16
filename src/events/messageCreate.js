@@ -28,7 +28,8 @@ import {
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
 const MESSAGE_XP_RATE_LIMIT_WINDOW_MS = 10000;
 const PUBLIC_AI_RATE_LIMIT_ATTEMPTS = 1;
-const PUBLIC_AI_RATE_LIMIT_WINDOW_MS = 10000; // Cooldown 10 detik per user di channel publik
+const PUBLIC_AI_RATE_LIMIT_WINDOW_MS = 25000; // Cooldown 25 detik per user di channel publik
+const PUBLIC_AI_AUTO_DELETE_MS = 25000; // Auto-delete 25 detik di Global Chat / channel non-FAQ
 
 export default {
   name: Events.MessageCreate,
@@ -141,10 +142,9 @@ async function handlePublicChannelAi(message, client) {
       return false;
     }
 
-    // Cek apakah Message Content Intent aktif (jika kosong padahal ada mention/channel AI)
     if (!message.content || message.content.trim().length === 0) {
       logger.warn(
-        `Public AI triggered in #${message.channel.name} by ${message.author.tag}, but message.content is empty (check Message Content Intent in Discord Developer Portal).`
+        `Public AI triggered in #${message.channel.name} by ${message.author.tag}, but message.content is empty.`
       );
       return false;
     }
@@ -189,23 +189,34 @@ async function handlePublicChannelAi(message, client) {
       return false;
     }
 
+    const guildName = message.guild.name || 'RF Online : Absolute Zero';
     const aiEmbed = createEmbed({
       title: isDedicatedAiChannel ? '🤖 AI FAQ & Server Assistant' : '🤖 Absolute Zero AI',
       description: aiReply,
       color: 0x3498db,
     })
       .setFooter({
-        text: message.guild.name || 'RF Online : Absolute Zero',
+        text: isDedicatedAiChannel
+          ? guildName
+          : `${guildName} • Pesan otomatis terhapus dalam 25 detik`,
         iconURL: message.guild.iconURL() || undefined,
       })
       .setTimestamp();
 
-    await message.reply({
+    const sentReply = await message.reply({
       embeds: [aiEmbed],
       allowedMentions: { repliedUser: false },
     }).catch((err) => {
       logger.error(`Failed to send public AI reply in #${message.channel.name}: ${err.message}`);
+      return null;
     });
+
+    // Auto-delete 25 detik khusus di Global Chat / channel publik biasa (permanen di channel FAQ/tiket)
+    if (sentReply && !isDedicatedAiChannel) {
+      setTimeout(() => {
+        sentReply.delete().catch(() => {});
+      }, PUBLIC_AI_AUTO_DELETE_MS);
+    }
 
     return true;
   } catch (error) {
