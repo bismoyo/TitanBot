@@ -1,8 +1,8 @@
 import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed } from '../utils/embeds.js';
 import { createTicket, closeTicket, claimTicket, updateTicketPriority, getSavedTicketTranscript } from '../services/ticket.js';
+import { generateTicketInitialReply } from '../services/aiService.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
-import { logTicketEvent } from '../utils/ticket/ticketLogging.js';
 import { logger } from '../utils/logger.js';
 import { InteractionHelper } from '../utils/interactionHelper.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
@@ -29,16 +29,6 @@ function applyGuildFooter(embed, guild) {
     embed.setTimestamp();
   }
   return embed;
-}
-
-function escapeHtml(text) {
-  if (!text) return '';
-  return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 }
 
 function getTicketCategoryInfo(channel, customId = '') {
@@ -270,7 +260,8 @@ const createTicketModalHandler = {
         interaction.member,
         categoryId,
         reason,
-        priority
+        priority,
+        ticketType
       );
 
       if (channel) {
@@ -293,6 +284,26 @@ const createTicketModalHandler = {
         await channel.send({
           content: customAutoMsg || 'Please wait a moment, our staff will respond to your ticket shortly.',
         }).catch(() => {});
+
+        if (ticketType === 'support' || ticketType === 'bug') {
+          await channel.sendTyping().catch(() => {});
+
+          const aiReply = await generateTicketInitialReply({
+            ticketType,
+            reason,
+            username: interaction.user.username,
+          });
+
+          if (aiReply) {
+            const aiEmbed = applyGuildFooter(createEmbed({
+              title: '🤖 AI Support Assistant',
+              description: aiReply,
+              color: 0x3498db,
+            }), interaction.guild);
+
+            await channel.send({ embeds: [aiEmbed] }).catch(() => {});
+          }
+        }
       }
 
       const info = PRIORITY_MAP[priority];
