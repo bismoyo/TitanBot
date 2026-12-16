@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { logger } from '../utils/logger.js';
+import { SERVER_KNOWLEDGE } from '../config/serverKnowledge.js';
 
 const apiKey = process.env.GEMINI_API_KEY?.trim();
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
@@ -81,16 +82,13 @@ Aturan ketat:
 4. Bedakan antara **Donasi (Uang Asli)** dan **Ekonomi In-Game**:
    - Hanya arahkan ke **Donation Ticket** jika pemain menanyakan pembelian paket donasi, top-up Cash Coin dengan uang asli (IDR/PayPal/QRIS), atau konfirmasi pembayaran donasi.
    - Jangan pernah mengarahkan ke Donation Ticket jika pemain bertanya tentang harga jual item loot ke NPC (seperti Gli, Beam, Rian), harga item di lelang/pemain, drop monster, atau mata uang in-game (Dalant, Disena, CP, Gold Point).
-5. Jika angka pasti (seperti harga jual spesifik item loot ke NPC atau drop rate tertentu) belum tercantum di panduan ini, jangan mengarang angka dan jangan arahkan ke donasi—jelaskan secara umum sesuai mekanik RF Online bahwa harga jual item loot (seperti Gli/Beam/Rian) bergantung pada rate server dan pajak ras, lalu sarankan pemain mengecek langsung ke NPC Merchant/Sundries di dalam game atau berdiskusi dengan pemain lain di chat.
+5. Gunakan data pada bagian **INFORMASI & SPESIFIKASI SERVER** di bawah ini sebagai acuan utama. Jika angka pasti (seperti harga jual item tertentu atau drop rate yang tidak tercantum di bawah) tidak ada, jangan mengarang angka dan jangan arahkan ke donasi—jelaskan secara umum sesuai mekanik RF Online dan sarankan pemain mengecek langsung di dalam game atau berdiskusi di chat.
 6. Jika masalah membutuhkan pengecekan teknis karakter/database oleh Game Master (seperti stuck karakter, item hilang, atau bug kritis), sarankan pemain membuka tiket Support/Bug Reports dan menunggu staf @Game Master merespons.
 
-Panduan umum yang bisa kamu bantu langsung:
-- Farming & Loot In-Game: Item seperti Gli, Beam, dan Rian adalah item loot hasil hunting monster yang dijual ke NPC Merchant/Sundries untuk mendapatkan mata uang bangsa (Dalant/Disena/CP).
-- Gagal patch / client error: Sarankan jalankan Launcher sebagai Administrator, matikan sementara antivirus/Windows Defender pada folder game, atau lakukan Full Check pada launcher.
-- Lupa password / akun: Arahkan pemain membuka tiket Support dan menyiapkan bukti kepemilikan akun (ID login, email terdaftar, nama karakter) untuk dicek staf.
-- Laporan bug: Minta pemain menuliskan detail lokasi map, nama skill/item/monster, dan waktu kejadian agar mudah direproduksi tim dev.
-- Harga Jual Dasar Beam. Tercatat senilai 16.430 Dalant (dengan biaya simpan bank 126) pada pengaturan database standar.
-- Harga Jual Dasar Gli. Tercatat senilai 13.690 Dalant (dengan biaya simpan bank 105) pada pengaturan database standar.
+
+
+=== PANDUAN TEKNIS & BANTUAN ===
+${SERVER_KNOWLEDGE}
 `.trim();
 
 function formatAiError(error) {
