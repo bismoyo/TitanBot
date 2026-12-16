@@ -522,10 +522,6 @@ function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = fal
         .setCustomId('donation_check_payment')
         .setLabel('Check Payment')
         .setStyle(ButtonStyle.Primary),
-      new ButtonBuilder()
-        .setCustomId('donation_check_payment:dev')
-        .setLabel('Test Paid (Dev)')
-        .setStyle(ButtonStyle.Secondary),
     );
   } else {
     buttons.push(
@@ -1016,14 +1012,11 @@ const donationCheckPaymentHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const isSimulated =
-        interaction.customId === 'donation_simulate_paid' ||
-        interaction.customId === 'donation_check_payment:dev';
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
       const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
-      const transactionId = ticketData?.payment?.transactionId || (isSimulated ? `DEV-${Date.now().toString(36).toUpperCase()}` : null);
+      const transactionId = ticketData?.payment?.transactionId;
 
       if (!transactionId) {
         await safeSendInteractionReply(interaction, {
@@ -1042,31 +1035,28 @@ const donationCheckPaymentHandler = {
         return;
       }
 
-      let paid = isSimulated;
-      if (!isSimulated) {
-        const statusData = await getPayoraQrisStatus(transactionId);
-        paid = isPayoraPaidStatus(statusData);
+      const statusData = await getPayoraQrisStatus(transactionId);
+      const paid = isPayoraPaidStatus(statusData);
 
-        if (!paid) {
-          const currentStatus = String(
-            statusData?.status ?? statusData?.transaction_status ?? 'pending'
-          ).toUpperCase();
+      if (!paid) {
+        const currentStatus = String(
+          statusData?.status ?? statusData?.transaction_status ?? 'pending'
+        ).toUpperCase();
 
-          await safeSendInteractionReply(interaction, {
-            embeds: [
-              applyServerBranding(
-                createEmbed({
-                  title: 'Payment Not Received Yet',
-                  description: `Transaction \`${transactionId}\` is currently still **${currentStatus}**. Please complete your payment and click **Check Payment** again.`,
-                  color: '#FEE75C',
-                }),
-                interaction.guild,
-                '#FEE75C'
-              ),
-            ],
-          });
-          return;
-        }
+        await safeSendInteractionReply(interaction, {
+          embeds: [
+            applyServerBranding(
+              createEmbed({
+                title: 'Payment Not Received Yet',
+                description: `Transaction \`${transactionId}\` is currently still **${currentStatus}**. Please complete your payment and click **Check Payment** again.`,
+                color: '#FEE75C',
+              }),
+              interaction.guild,
+              '#FEE75C'
+            ),
+          ],
+        });
+        return;
       }
 
       clearInvoiceExpiryTimer(interaction.channelId);
