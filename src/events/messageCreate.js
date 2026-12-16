@@ -65,16 +65,11 @@ async function handleTicketAiFollowUp(message) {
     }
 
     const ticketData = await getTicketData(message.guild.id, message.channel.id).catch(() => null);
-    if (!ticketData) {
+    if (!ticketData || ticketData.status !== 'open') {
       return false;
     }
 
-    // Channel ini adalah tiket reguler: tangani follow-up jika memenuhi syarat,
-    // dan kembalikan true agar tidak diteruskan ke handler AI channel publik.
-    if (ticketData.status !== 'open') {
-      return true;
-    }
-
+    // Channel ini adalah tiket yang masih open: tangani follow-up jika belum di-claim
     if (ticketData.claimedBy || ticketData.claimerId || ticketData.claimed || message.author.id !== ticketData.userId) {
       return true;
     }
@@ -129,13 +124,22 @@ async function handlePublicChannelAi(message, client) {
     const aiChannelIds = getConfiguredAiChannelIds();
     const isDedicatedAiChannel = aiChannelIds.has(message.channel.id);
 
-    // Cek apakah bot di-mention langsung (bukan @everyone/@here) atau pesannya di-reply
     const botId = client.user?.id;
-    const isDirectMention = Boolean(
+    const botMember = message.guild.members.me || await message.guild.members.fetchMe().catch(() => null);
+    const botRoleId = botMember?.roles?.botRole?.id || null;
+
+    // Deteksi mention langsung ke user bot (<@botId>) ATAU mention ke role integrasi bot (<@&botRoleId>)
+    const isUserMention = Boolean(
       botId &&
       !message.mentions.everyone &&
       message.mentions.users?.has(botId)
     );
+    const isBotRoleMention = Boolean(
+      botRoleId &&
+      !message.mentions.everyone &&
+      message.mentions.roles?.has(botRoleId)
+    );
+    const isDirectMention = isUserMention || isBotRoleMention;
 
     let isReplyToBot = false;
     if (!isDedicatedAiChannel && !isDirectMention && message.reference?.messageId && botId) {
@@ -147,10 +151,15 @@ async function handlePublicChannelAi(message, client) {
       return false;
     }
 
-    // Hilangkan tag <@botId> dari pertanyaan agar bersih dibaca Gemini
-    const cleanQuestion = botId
-      ? message.content.replace(new RegExp(`<@!?${botId}>`, 'g'), '').trim()
-      : message.content.trim();
+    // Bersihkan tag <@botId> dan <@&botRoleId> dari isi pertanyaan
+    let cleanQuestion = message.content;
+    if (botId) {
+      cleanQuestion = cleanQuestion.replace(new RegExp(`<@!?${botId}>`, 'g'), '');
+    }
+    if (botRoleId) {
+      cleanQuestion = cleanQuestion.replace(new RegExp(`<@&${botRoleId}>`, 'g'), '');
+    }
+    cleanQuestion = cleanQuestion.trim();
 
     if (!cleanQuestion) {
       return false;
