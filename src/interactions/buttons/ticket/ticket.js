@@ -5,6 +5,7 @@ import createTicketHandler, {
   unclaimTicketHandler,
   reopenTicketHandler,
   deleteTicketHandler,
+  ticketViewTranscriptHandler,
 } from '../../../handlers/ticketButtons.js';
 
 export default [
@@ -15,4 +16,5 @@ export default [
   unclaimTicketHandler,
   reopenTicketHandler,
   deleteTicketHandler,
+  ticketViewTranscriptHandler,
 ];
