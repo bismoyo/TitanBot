@@ -9,7 +9,6 @@ import {
   MessageFlags,
 } from 'discord.js';
 import QRCode from 'qrcode';
-import crypto from 'crypto';
 import { createEmbed, successEmbed } from '../utils/embeds.js';
 import {
   createDonationTicket,
@@ -261,7 +260,6 @@ function extractFieldValue(embed, fieldName, fallback = '-') {
   const found = embed?.fields?.find((f) => f.name === fieldName);
   if (found?.value?.trim()) return found.value.trim();
 
-  // Fallback baca dari format deskripsi clean "Formulir pesanan diterima"
   const desc = embed?.description || '';
   const aliasMap = {
     'Package / Total': ['Paket / Nominal', 'Package / Total'],
@@ -806,10 +804,7 @@ const donationFormModalHandler = {
 
       await setChannelStatusLight(interaction.channel, 'unpaid');
 
-      const formUuid = crypto.randomUUID();
-      const formHex = crypto.randomBytes(16).toString('hex');
-
-      const orderSummaryEmbed = createEmbed({
+      const orderSummaryEmbed = applyServerBranding(createEmbed({
         title: '📋 Formulir pesanan diterima',
         description: [
           '**Pembeli**',
@@ -822,9 +817,7 @@ const donationFormModalHandler = {
           `${notes}`,
         ].join('\n'),
         color: '#FEE75C',
-      }).setFooter({
-        text: `Order form •\n${formUuid} •\n${formHex}`,
-      });
+      }), interaction.guild, '#FEE75C');
 
       const recentMessages = await interaction.channel.messages.fetch({ limit: 15 }).catch(() => null);
       const existingSummaryMsg = recentMessages?.find(
