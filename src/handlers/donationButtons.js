@@ -1159,10 +1159,10 @@ const donationOrderClaimHandler = {
           claimedBy: interaction.user.id,
           claimedAt: new Date().toISOString(),
         };
-        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
+        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch((err) => {
+          logger.warn('Failed saving claimed ticket data:', { channelId: interaction.channelId, error: err.message });
+        });
       }
-
-      await setChannelStatusLight(interaction.channel, 'claimed');
 
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
@@ -1180,10 +1180,14 @@ const donationOrderClaimHandler = {
         await interaction.message.edit({
           embeds: [updatedEmbed],
           components: [buildStaffProcessRow({ claimed: true, completed: false })],
-        }).catch(() => {});
+        }).catch((err) => {
+          logger.warn('Failed editing claim message:', { channelId: interaction.channelId, error: err.message });
+        });
       }
 
-      await interaction.channel.send({
+      setChannelStatusLight(interaction.channel, 'claimed').catch(() => {});
+
+      await interaction.channel?.send({
         content: `Donasi sedang diproses (**ON PROCESS**) oleh ${interaction.user}.`,
       }).catch(() => {});
 
@@ -1273,7 +1277,10 @@ const donationOrderCompleteHandler = {
       await captureChannelTranscript(interaction.channel, interaction.guild);
       const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
 
-      await closeDonationTicket(interaction.channel, interaction.user, 'done', { transcriptRow }).catch(() => {});
+      await closeDonationTicket(interaction.channel, interaction.user, 'done', {
+        transcriptRow,
+        sendDm: true,
+      }).catch(() => {});
 
       await safeSendInteractionReply(interaction, {
         embeds: [
