@@ -1,9 +1,8 @@
 import { GoogleGenAI } from '@google/genai';
 import { logger } from '../utils/logger.js';
 
-const ai = process.env.GEMINI_API_KEY
-  ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
-  : null;
+const apiKey = process.env.GEMINI_API_KEY?.trim();
+const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
 const SERVER_KNOWLEDGE_PROMPT = `
 Kamu adalah asisten AI resmi untuk server **RF Online : Absolute Zero**.
@@ -21,6 +20,14 @@ Panduan umum yang bisa kamu bantu langsung:
 - Lupa password / akun: Arahkan pemain menyiapkan bukti kepemilikan akun (ID login, email terdaftar, nama karakter) untuk dicek staf.
 - Laporan bug: Minta pemain menuliskan detail lokasi map, nama skill/item/monster, dan waktu kejadian agar mudah direproduksi tim dev.
 `.trim();
+
+function formatAiError(error) {
+  if (!error) return 'Unknown error';
+  const status = error?.status ?? error?.statusCode ?? error?.code ?? error?.response?.status ?? 'n/a';
+  const msg = error?.message || String(error);
+  const details = error?.details ? ` | details=${JSON.stringify(error.details)}` : '';
+  return `status=${status} | message=${msg}${details}`;
+}
 
 function detectTicketCategory(channelName = '', ticketData = {}) {
   const raw = `${ticketData?.category || ticketData?.type || ''} ${channelName}`.toLowerCase();
@@ -61,14 +68,14 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
     });
 
     const text = response?.text?.trim();
-    if (!text) return null;
+    if (!text) {
+      logger.warn('Gemini AI returned empty response for ticket initial reply', { ticketType });
+      return null;
+    }
 
     return text.length > 1800 ? `${text.slice(0, 1797)}...` : text;
   } catch (error) {
-    logger.error('Failed to generate Gemini AI ticket response:', {
-      ticketType,
-      error: error.message,
-    });
+    logger.error(`Failed to generate Gemini AI ticket response (${ticketType}): ${formatAiError(error)}`);
     return null;
   }
 }
@@ -135,10 +142,7 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
 
     return text.length > 1800 ? `${text.slice(0, 1797)}...` : text;
   } catch (error) {
-    logger.error('Failed to generate Gemini AI ticket follow-up:', {
-      channelId: channel?.id,
-      error: error.message,
-    });
+    logger.error(`Failed to generate Gemini AI ticket follow-up (${channel?.id}): ${formatAiError(error)}`);
     return null;
   }
 }
