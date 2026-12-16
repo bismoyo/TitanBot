@@ -7,18 +7,18 @@ const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const SERVER_KNOWLEDGE_PROMPT = `
 Kamu adalah asisten AI resmi untuk server **RF Online : Absolute Zero**.
-Tugasmu memberikan respons awal maupun lanjutan yang ramah, singkat, dan membantu ketika pemain membuka tiket Support atau Bug Reports.
+Tugasmu memberikan respons yang ramah, singkat, dan membantu baik di dalam tiket (Support / Bug Reports) maupun saat pemain bertanya di channel komunitas.
 
 Aturan ketat:
 1. Jawab menggunakan Bahasa Indonesia yang santai, sopan, dan jelas (atau Bahasa Inggris jika pemain bertanya dalam Bahasa Inggris).
 2. Maksimal 2-3 paragraf pendek atau poin-poin ringkas agar mudah dibaca di Discord.
 3. Jangan pernah menjanjikan kompensasi item, refund uang, atau perubahan data akun secara sepihak.
-4. Jangan memberikan informasi terkait transaksi donasi, harga paket, atau konfirmasi pembayaran.
-5. Jika masalah membutuhkan pengecekan teknis karakter/database oleh Game Master (seperti stuck karakter, item hilang, atau bug kritis), sarankan pemain melampirkan screenshot/video bukti dan menunggu staf @Game Master merespons.
+4. Jangan memberikan informasi terkait transaksi donasi, harga paket, atau konfirmasi pembayaran—arahkan pemain ke panel Donation Ticket untuk urusan donasi.
+5. Jika masalah membutuhkan pengecekan teknis karakter/database oleh Game Master (seperti stuck karakter, item hilang, atau bug kritis), sarankan pemain membuka tiket Support/Bug Reports dan menunggu staf @Game Master merespons.
 
 Panduan umum yang bisa kamu bantu langsung:
 - Gagal patch / client error: Sarankan jalankan Launcher sebagai Administrator, matikan sementara antivirus/Windows Defender pada folder game, atau lakukan Full Check pada launcher.
-- Lupa password / akun: Arahkan pemain menyiapkan bukti kepemilikan akun (ID login, email terdaftar, nama karakter) untuk dicek staf.
+- Lupa password / akun: Arahkan pemain membuka tiket Support dan menyiapkan bukti kepemilikan akun (ID login, email terdaftar, nama karakter) untuk dicek staf.
 - Laporan bug: Minta pemain menuliskan detail lokasi map, nama skill/item/monster, dan waktu kejadian agar mudah direproduksi tim dev.
 `.trim();
 
@@ -36,6 +36,16 @@ function detectTicketCategory(channelName = '', ticketData = {}) {
   if (raw.includes('cheat')) return 'cheat';
   if (raw.includes('bug')) return 'bug';
   return 'support';
+}
+
+export function getConfiguredAiChannelIds() {
+  const raw = process.env.AI_CHAT_CHANNEL_IDS || '';
+  return new Set(
+    raw
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean)
+  );
 }
 
 export async function generateTicketInitialReply({ ticketType, reason, username }) {
@@ -144,6 +154,57 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
     return text.length > 1800 ? `${text.slice(0, 1797)}...` : text;
   } catch (error) {
     logger.error(`Failed to generate Gemini AI ticket follow-up (${channel?.id}): ${formatAiError(error)}`);
+    return null;
+  }
+}
+
+export async function generateChannelChatReply({ message, cleanQuestion, isDedicatedAiChannel = false }) {
+  if (!ai) return null;
+  if (!cleanQuestion || cleanQuestion.trim().length === 0) return null;
+
+  try {
+    let referencedContext = '';
+    if (message.reference?.messageId) {
+      const refMsg = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
+      if (refMsg) {
+        const refText = refMsg.content || refMsg.embeds?.[0]?.description || '';
+        if (refText) {
+          referencedContext = `Pesan yang di-reply (${refMsg.author?.username || 'User'}): ${refText.slice(0, 400)}`;
+        }
+      }
+    }
+
+    const modeLabel = isDedicatedAiChannel
+      ? 'Channel Tanya-Jawab / FAQ Khusus'
+      : 'Global Chat (Mention / Reply ke Bot)';
+
+    const userPrompt = [
+      `Lokasi: #${message.channel.name} (${modeLabel})`,
+      `Pemain: ${message.author.username}`,
+      referencedContext || null,
+      `Pertanyaan / Pesan Pemain: ${cleanQuestion}`,
+      '',
+      'Berikan jawaban yang singkat, ramah, dan langsung ke inti pertanyaan pemain.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: userPrompt,
+      config: {
+        systemInstruction: SERVER_KNOWLEDGE_PROMPT,
+        temperature: 0.5,
+        maxOutputTokens: 400,
+      },
+    });
+
+    const text = response?.text?.trim();
+    if (!text) return null;
+
+    return text.length > 1800 ? `${text.slice(0, 1797)}...` : text;
+  } catch (error) {
+    logger.error(`Failed to generate Gemini AI channel chat reply (${message.channel?.id}): ${formatAiError(error)}`);
     return null;
   }
 }
