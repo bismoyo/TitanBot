@@ -5,6 +5,7 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  StringSelectMenuBuilder,
   AttachmentBuilder,
   MessageFlags,
 } from 'discord.js';
@@ -31,6 +32,50 @@ import { generatePayoraQris, getPayoraQrisStatus, isPayoraPaidStatus } from '../
 import { createPayPalOrder, checkOrCapturePayPalOrder } from '../services/paypalService.js';
 
 const INVOICE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
+const CASH_COIN_RATE = Number(process.env.CASH_COIN_RATE || 3); // 1 IDR = 3 Cash Coin
+
+const DONATION_TYPES = {
+  cash_coin: {
+    key: 'cash_coin',
+    label: 'Cash Coin (Rate 1 : 3)',
+    description: '1 IDR = 3 Cash Coin • Instant QRIS / PayPal invoice',
+    fixedPriceIdr: null,
+    cashCoinRate: CASH_COIN_RATE,
+    requiresStaffPricing: false,
+  },
+  premium_30d: {
+    key: 'premium_30d',
+    label: 'Premium Service 30D (Rp 75.000)',
+    description: 'Fixed price Rp 75.000 • Instant QRIS / PayPal invoice',
+    fixedPriceIdr: 75000,
+    cashCoinRate: 0,
+    requiresStaffPricing: false,
+  },
+  change_nickname: {
+    key: 'change_nickname',
+    label: 'Change Nickname',
+    description: 'Specify new nickname & price (or TBA for staff quote)',
+    fixedPriceIdr: null,
+    cashCoinRate: 0,
+    requiresStaffPricing: true,
+  },
+  change_race: {
+    key: 'change_race',
+    label: 'Change Race',
+    description: 'Specify target race & price (or TBA for staff quote)',
+    fixedPriceIdr: null,
+    cashCoinRate: 0,
+    requiresStaffPricing: true,
+  },
+  other_item: {
+    key: 'other_item',
+    label: 'Other / Custom Item',
+    description: 'Custom donation item • Specify details & amount',
+    fixedPriceIdr: null,
+    cashCoinRate: 0,
+    requiresStaffPricing: true,
+  },
+};
 
 const STATUS_LIGHTS = {
   unpaid: '🔴',
@@ -240,6 +285,51 @@ function formatIdr(amount) {
   return `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
 }
 
+function resolveDonationFormDetails({ typeKey, rawInput, notes }) {
+  const cfg = DONATION_TYPES[typeKey] || DONATION_TYPES.other_item;
+  const trimmedInput = String(rawInput || '').trim();
+
+  if (cfg.key === 'cash_coin') {
+    const amountIdr = parseAmountNumber(trimmedInput);
+    const cashCoinAmount = amountIdr ? amountIdr * cfg.cashCoinRate : 0;
+    return {
+      typeKey: cfg.key,
+      typeLabel: cfg.label,
+      amountIdr: amountIdr || null,
+      cashCoinAmount,
+      packageAmount: amountIdr
+        ? `${formatIdr(amountIdr)} (${cashCoinAmount.toLocaleString('id-ID')} Cash Coin)`
+        : trimmedInput || '-',
+      canConfirmPayment: Boolean(amountIdr),
+      notes: notes || '-',
+    };
+  }
+
+  if (cfg.key === 'premium_30d') {
+    const fixedIdr = cfg.fixedPriceIdr || 75000;
+    return {
+      typeKey: cfg.key,
+      typeLabel: cfg.label,
+      amountIdr: fixedIdr,
+      cashCoinAmount: 0,
+      packageAmount: `${trimmedInput || 'Premium Service 30D'} (${formatIdr(fixedIdr)})`,
+      canConfirmPayment: true,
+      notes: notes || '-',
+    };
+  }
+
+  const parsedPrice = parseAmountNumber(trimmedInput);
+  return {
+    typeKey: cfg.key,
+    typeLabel: cfg.label,
+    amountIdr: parsedPrice || null,
+    cashCoinAmount: 0,
+    packageAmount: trimmedInput || '-',
+    canConfirmPayment: Boolean(parsedPrice),
+    notes: notes || '-',
+  };
+}
+
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -366,10 +456,11 @@ function buildPaymentInvoiceEmbed({
     : (paypalData?.orderId ? String(paypalData.orderId) : `PP-${interaction.channelId.slice(-6).toUpperCase()}`);
 
   const cachedForm = submittedDonationForms.get(String(interaction.channelId));
+  const typeLabel = cachedForm?.typeLabel || 'Donation';
   const packageText = cachedForm?.packageAmount || extractFieldValue(oldEmbed, 'Package / Total');
   const notes = cachedForm?.notes || extractFieldValue(oldEmbed, 'Notes');
 
-  const baseAmount = parseAmountNumber(packageText);
+  const baseAmount = cachedForm?.amountIdr || parseAmountNumber(packageText);
   const adminFee = 0;
 
   let totalAmountText = packageText;
@@ -408,6 +499,7 @@ function buildPaymentInvoiceEmbed({
     title: 'Awaiting Payment',
     description: [
       `**Order ID / Trx ID:** \`${orderId}\``,
+      `**Donation Type:** \`${typeLabel}\``,
       '',
       '**Donor**',
       `${interaction.user}`,
@@ -493,7 +585,7 @@ async function safeSendInteractionReply(interaction, payload) {
   } catch {}
 }
 
-function buildWelcomeActionRow({ formSubmitted = false, orderConfirmed = false } = {}) {
+function buildWelcomeActionRow({ formSubmitted = false, orderConfirmed = false, canConfirm = false } = {}) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('donation_terms')
@@ -507,7 +599,7 @@ function buildWelcomeActionRow({ formSubmitted = false, orderConfirmed = false }
       .setCustomId('donation_confirm_order')
       .setLabel('Confirm')
       .setStyle(ButtonStyle.Success)
-      .setDisabled(!formSubmitted || orderConfirmed),
+      .setDisabled(!formSubmitted || orderConfirmed || !canConfirm),
     new ButtonBuilder()
       .setCustomId('donation_close')
       .setLabel('Cancel')
@@ -637,7 +729,7 @@ const createDonationHandler = {
             'Welcome! Before your donation is processed:',
             '',
             '1. Read **Terms & Conditions**, then press **I Agree**.',
-            '2. Press **Fill Donation Form** and complete the required details.',
+            '2. Press **Fill Donation Form**, choose your donation type, and complete the form.',
             '3. Press **Confirm** to continue to payment.',
           ].join('\n'),
           color: '#57F287',
@@ -646,7 +738,7 @@ const createDonationHandler = {
         await channel.send({
           content: `${interaction.user}${staffMention}`,
           embeds: [welcomeEmbed],
-          components: [buildWelcomeActionRow({ formSubmitted: false, orderConfirmed: false })],
+          components: [buildWelcomeActionRow({ formSubmitted: false, orderConfirmed: false, canConfirm: false })],
           allowedMentions: config.donationStaffRoleId
             ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
             : { users: [interaction.user.id] },
@@ -718,7 +810,7 @@ const donationTermsHandler = {
 
 const donationTermsAgreeHandler = {
   name: 'donation_terms_agree',
-  async execute(interaction, client, args) {
+  async execute(interaction, _client, args) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
@@ -751,7 +843,7 @@ const donationTermsAgreeHandler = {
 
 const openDonationFormHandler = {
   name: 'donation_open_form',
-  async execute(interaction, client, args) {
+  async execute(interaction, _client, args) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
@@ -766,53 +858,102 @@ const openDonationFormHandler = {
         return;
       }
 
+      const selectMenu = new StringSelectMenuBuilder()
+        .setCustomId(`donation_select_type:${welcomeMessageId || ''}`)
+        .setPlaceholder('Select donation type...')
+        .addOptions(
+          Object.values(DONATION_TYPES).map((item) => ({
+            label: item.label,
+            description: item.description,
+            value: item.key,
+          }))
+        );
+
+      const row = new ActionRowBuilder().addComponents(selectMenu);
+
+      await interaction.reply({
+        content: 'Please choose the **Donation Type** first:',
+        components: [row],
+        flags: MessageFlags.Ephemeral,
+      });
+    } catch (error) {
+      logger.error('Error opening donation type selector:', error);
+      if (!interaction.replied && !interaction.deferred) {
+        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to open the donation form selector.' });
+      }
+    }
+  },
+};
+
+const donationSelectTypeHandler = {
+  name: 'donation_select_type',
+  async execute(interaction, _client, args) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+
+      const welcomeMessageId = args?.[0] || interaction.customId.split(':')[1] || '';
+      const typeKey = interaction.values?.[0] || 'cash_coin';
+      const typeCfg = DONATION_TYPES[typeKey] || DONATION_TYPES.other_item;
+      const existing = submittedDonationForms.get(String(interaction.channelId));
+
       const modal = new ModalBuilder()
-        .setCustomId(`donation_form_modal:${welcomeMessageId || ''}`)
-        .setTitle('Donation Form');
+        .setCustomId(`donation_form_modal:${welcomeMessageId}:${typeCfg.key}`)
+        .setTitle(`${typeCfg.label}`.slice(0, 45));
 
       const ignInput = new TextInputBuilder()
         .setCustomId('ign')
         .setLabel('In-Game Name (IGN) / Account ID')
         .setStyle(TextInputStyle.Short)
-        .setPlaceholder('Enter your character name or account ID...')
+        .setPlaceholder('Enter character name or account ID...')
         .setRequired(true)
         .setMaxLength(100);
+      if (existing?.ign) ignInput.setValue(existing.ign);
 
-      const packageInput = new TextInputBuilder()
+      const amountOrDetailInput = new TextInputBuilder()
         .setCustomId('package_amount')
-        .setLabel('Donation Package / Amount')
         .setStyle(TextInputStyle.Short)
-        .setPlaceholder('Example: VIP Package / 50000...')
         .setRequired(true)
         .setMaxLength(150);
+
+      if (typeCfg.key === 'cash_coin') {
+        amountOrDetailInput
+          .setLabel(`Amount in IDR (Rate 1 : ${typeCfg.cashCoinRate})`)
+          .setPlaceholder(`Example: 50000 (gets ${(50000 * typeCfg.cashCoinRate).toLocaleString('id-ID')} Cash Coin)`);
+      } else if (typeCfg.key === 'premium_30d') {
+        amountOrDetailInput
+          .setLabel('Package (Fixed Price)')
+          .setValue('Premium Service 30D - Rp 75.000');
+      } else {
+        amountOrDetailInput
+          .setLabel('Detail & Price (IDR, or TBA)')
+          .setPlaceholder('Example: New IGN ZeroX - 100000 or Change Race Cora - TBA');
+      }
 
       const notesInput = new TextInputBuilder()
         .setCustomId('notes')
         .setLabel('Additional Notes (Optional)')
         .setStyle(TextInputStyle.Paragraph)
-        .setPlaceholder('Any extra notes for admin/staff...')
+        .setPlaceholder('Target IGN, race, or extra notes for staff...')
         .setRequired(false)
         .setMaxLength(500);
+      if (existing?.notes && existing.notes !== '-') notesInput.setValue(existing.notes);
 
       modal.addComponents(
         new ActionRowBuilder().addComponents(ignInput),
-        new ActionRowBuilder().addComponents(packageInput),
+        new ActionRowBuilder().addComponents(amountOrDetailInput),
         new ActionRowBuilder().addComponents(notesInput),
       );
 
       await interaction.showModal(modal);
     } catch (error) {
-      logger.error('Error opening donation form modal:', error);
-      if (!interaction.replied && !interaction.deferred) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to open the donation form.' });
-      }
+      logger.error('Error showing modal for selected donation type:', error);
     }
   },
 };
 
 const donationFormModalHandler = {
   name: 'donation_form_modal',
-  async execute(interaction, client, args) {
+  async execute(interaction, _client, args) {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
@@ -825,36 +966,66 @@ const donationFormModalHandler = {
         agreedTermsInteractions.delete(termsInteractionKey);
       }
 
+      const parts = interaction.customId.split(':');
+      const welcomeMessageId = args?.[0] ?? parts[1] ?? '';
+      const typeKey = args?.[1] ?? parts[2] ?? 'cash_coin';
+
       const ign = interaction.fields.getTextInputValue('ign').trim();
-      const packageAmount = interaction.fields.getTextInputValue('package_amount').trim();
+      const rawPackageInput = interaction.fields.getTextInputValue('package_amount').trim();
       const notes = interaction.fields.getTextInputValue('notes')?.trim() || '-';
 
-      const welcomeMessageId = args?.[0] || interaction.customId.split(':')[1] || '';
+      const details = resolveDonationFormDetails({
+        typeKey,
+        rawInput: rawPackageInput,
+        notes,
+      });
+
       if (welcomeMessageId && interaction.channel) {
         const welcomeMsg = await interaction.channel.messages.fetch(welcomeMessageId).catch(() => null);
         if (welcomeMsg) {
           await welcomeMsg.edit({
-            components: [buildWelcomeActionRow({ formSubmitted: true, orderConfirmed: false })],
+            components: [
+              buildWelcomeActionRow({
+                formSubmitted: true,
+                orderConfirmed: false,
+                canConfirm: details.canConfirmPayment,
+              }),
+            ],
           }).catch(() => {});
         }
       }
 
       await setChannelStatusLight(interaction.channel, 'unpaid');
 
+      const summaryLines = [
+        '**Donation Type**',
+        `${details.typeLabel}`,
+        '**Donor**',
+        `${interaction.user}`,
+        '**In-Game Name / ID**',
+        `${ign}`,
+        '**Package / Amount**',
+        `${details.packageAmount}`,
+      ];
+
+      if (details.typeKey === 'cash_coin' && details.cashCoinAmount > 0) {
+        summaryLines.push('**Estimated Cash Coin**', `+${details.cashCoinAmount.toLocaleString('id-ID')} Cash Coin (1 : ${CASH_COIN_RATE})`);
+      }
+
+      summaryLines.push('**Notes**', `${details.notes}`);
+
+      if (!details.canConfirmPayment) {
+        summaryLines.push(
+          '',
+          '⚠️ *Price not specified or marked TBA — please wait for staff to confirm the price before proceeding to payment.*'
+        );
+      }
+
       const orderSummaryEmbed = applyServerBranding(createEmbed({
         title: '📋 Donation Form Received',
-        description: [
-          '**Donor**',
-          `${interaction.user}`,
-          '**In-Game Name / ID**',
-          `${ign}`,
-          '**Package / Amount**',
-          `${packageAmount}`,
-          '**Notes**',
-          `${notes}`,
-        ].join('\n'),
-        color: '#FEE75C',
-      }), interaction.guild, '#FEE75C');
+        description: summaryLines.join('\n'),
+        color: details.canConfirmPayment ? '#FEE75C' : '#ED4245',
+      }), interaction.guild, details.canConfirmPayment ? '#FEE75C' : '#ED4245');
 
       const recentMessages = await interaction.channel.messages.fetch({ limit: 15 }).catch(() => null);
       const existingSummaryMsg = recentMessages?.find((m) =>
@@ -866,15 +1037,16 @@ const donationFormModalHandler = {
       );
 
       let sentSummaryMsg = existingSummaryMsg;
-      if (existingPaymentMsg) {
+      if (existingPaymentMsg && details.canConfirmPayment) {
         const updatedChooseEmbed = applyServerBranding(createEmbed({
           title: '💳 Select Payment Method',
           description: [
             `Hello ${interaction.user}, your order details have been updated!`,
             '',
+            `**Donation Type:** \`${details.typeLabel}\``,
             `**In-Game Name / ID:** \`${ign}\``,
-            `**Package / Amount:** \`${packageAmount}\``,
-            `**Notes:** ${notes}`,
+            `**Package / Amount:** \`${details.packageAmount}\``,
+            `**Notes:** ${details.notes}`,
             '',
             'Please choose an available payment method below to generate your invoice:',
             '• **QRIS** — Instant payment & automatic verification',
@@ -901,10 +1073,24 @@ const donationFormModalHandler = {
 
       submittedDonationForms.set(String(interaction.channelId), {
         ign,
-        packageAmount,
-        notes,
+        typeKey: details.typeKey,
+        typeLabel: details.typeLabel,
+        amountIdr: details.amountIdr,
+        cashCoinAmount: details.cashCoinAmount,
+        canConfirmPayment: details.canConfirmPayment,
+        packageAmount: details.packageAmount,
+        notes: details.notes,
         summaryMessageId: sentSummaryMsg?.id || null,
       });
+
+      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
+      if (ticketData) {
+        ticketData.ign = ign;
+        ticketData.donationType = details.typeKey;
+        ticketData.amountIdr = details.amountIdr;
+        ticketData.cashCoinAmount = details.cashCoinAmount;
+        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
+      }
     } catch (error) {
       logger.error('Error submitting donation form modal:', error);
     }
@@ -937,12 +1123,12 @@ const donationSelectPaymentHandler = {
 
       const cachedForm = submittedDonationForms.get(String(interaction.channelId));
       const packageText = cachedForm?.packageAmount || extractFieldValue(oldEmbed, 'Package / Total', '');
-      const numericAmount = parseAmountNumber(packageText);
+      const numericAmount = cachedForm?.amountIdr || parseAmountNumber(packageText);
 
       if (!numericAmount) {
         await replyUserError(interaction, {
           type: ErrorTypes.VALIDATION,
-          message: 'Could not read a valid numeric amount from **Package / Amount**. Please click **Edit Form** and include a numeric amount (e.g. `50000`).',
+          message: 'Could not read a valid numeric amount. Please click **Edit Form** and include a valid amount.',
         });
         return;
       }
@@ -966,6 +1152,8 @@ const donationSelectPaymentHandler = {
             method: 'qris',
             transactionId: String(transactionId),
             amount: numericAmount,
+            amountIdr: numericAmount,
+            cashCoinAmount: cachedForm?.cashCoinAmount || 0,
             status: 'pending',
             expiresAt: new Date(expiresAtUnix * 1000).toISOString(),
             createdAt: new Date().toISOString(),
@@ -976,7 +1164,7 @@ const donationSelectPaymentHandler = {
         paypalData = await createPayPalOrder({
           amount: numericAmount,
           referenceId: interaction.channelId,
-          description: `${interaction.guild?.name || 'Server'} Donation - ${packageText}`,
+          description: `${interaction.guild?.name || 'Server'} Donation - ${cachedForm?.typeLabel || packageText}`,
         });
 
         const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
@@ -986,6 +1174,8 @@ const donationSelectPaymentHandler = {
             method: 'paypal',
             transactionId: String(paypalData.orderId),
             amount: paypalData.value,
+            amountIdr: numericAmount,
+            cashCoinAmount: cachedForm?.cashCoinAmount || 0,
             currency: paypalData.currency,
             approveUrl: paypalData.approveUrl,
             status: 'pending',
@@ -1153,9 +1343,21 @@ const donationCheckPaymentHandler = {
 
       clearInvoiceExpiryTimer(interaction.channelId);
 
+      const cachedForm = submittedDonationForms.get(String(interaction.channelId));
+      const amountIdr =
+        ticketData?.payment?.amountIdr ??
+        cachedForm?.amountIdr ??
+        parseAmountNumber(ticketData?.payment?.amount || '');
+      const cashCoinAmount =
+        ticketData?.donationType === 'cash_coin' || cachedForm?.typeKey === 'cash_coin'
+          ? (amountIdr ? amountIdr * CASH_COIN_RATE : 0)
+          : 0;
+
       if (ticketData) {
         ticketData.payment = {
           ...ticketData.payment,
+          amountIdr,
+          cashCoinAmount,
           status: 'paid',
           paidAt: new Date().toISOString(),
         };
@@ -1168,6 +1370,10 @@ const donationCheckPaymentHandler = {
       await setChannelStatusLight(interaction.channel, 'paid');
 
       const methodLabel = provider === 'paypal' ? 'PayPal' : 'PayOra QRIS';
+      const coinNoteText = cashCoinAmount > 0
+        ? `\n**Cash Coin (1 : ${CASH_COIN_RATE}):** \`${cashCoinAmount.toLocaleString('id-ID')} Cash Coin\``
+        : '';
+
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
         const updatedFields = oldEmbed.fields.map((f) =>
@@ -1179,7 +1385,7 @@ const donationCheckPaymentHandler = {
         const paidEmbed = applyServerBranding(
           createEmbed({
             title: 'Payment Received — Awaiting Staff Processing',
-            description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\n${methodLabel} payment has been verified. Staff: please click **Staff: PROCESS** to begin fulfillment and **Staff: COMPLETE** once the donation has been delivered.`,
+            description: `${oldEmbed.description || `Hello ${interaction.user}`}${coinNoteText}\n\n${methodLabel} payment has been verified. Staff: please click **Staff: PROCESS** to begin fulfillment and **Staff: COMPLETE** once the donation has been delivered.`,
             color: '#57F287',
             fields: updatedFields,
           }),
@@ -1198,7 +1404,7 @@ const donationCheckPaymentHandler = {
       const config = await getGuildConfig(client, interaction.guildId).catch(() => ({}));
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}${methodLabel} payment for ${interaction.user} (\`${transactionId}\`) is **PAID**. Please wait for staff to process your donation.`,
+        content: `${staffMention}${methodLabel} payment for ${interaction.user} (\`${transactionId}\`) is **PAID**.${coinNoteText ? ` (${cashCoinAmount.toLocaleString('id-ID')} Cash Coin)` : ''} Please wait for staff to process your donation.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
@@ -1207,7 +1413,7 @@ const donationCheckPaymentHandler = {
       await safeSendInteractionReply(interaction, {
         embeds: [
           applyServerBranding(
-            successEmbed('Payment Verified', `Transaction \`${transactionId}\` (${methodLabel}) is **PAID**. Please wait for staff to process your donation.`),
+            successEmbed('Payment Verified', `Transaction \`${transactionId}\` (${methodLabel}) is **PAID**.${coinNoteText} Please wait for staff to process your donation.`),
             interaction.guild,
             '#57F287'
           ),
@@ -1354,7 +1560,6 @@ const donationOrderCompleteHandler = {
 
       clearInvoiceExpiryTimer(interaction.channelId);
 
-      // 1. Update channel status light to green check (✅), update main embed, & disable buttons
       setChannelStatusLight(interaction.channel, 'done').catch(() => {});
       const completedTicketName = formatCompletedTicketName(interaction.channel.name);
 
@@ -1379,7 +1584,6 @@ const donationOrderCompleteHandler = {
         }).catch(() => {});
       }
 
-      // 2. Save DB & store transcript in memory for the View Transcript button
       const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
       if (ticketData) {
         ticketData.status = 'closed';
@@ -1398,7 +1602,6 @@ const donationOrderCompleteHandler = {
       const transcriptData = await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
       const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
 
-      // 3. Send closing DM (View Transcript button only) & Feedback Survey DM to donor
       const donorId =
         ticketData?.userId ||
         oldEmbed?.description?.match(/<@!?(\d+)>/)?.[1] ||
@@ -1469,7 +1672,6 @@ const donationOrderCompleteHandler = {
         });
       }
 
-      // 4. Send transcript to admin log channel if configured
       if (transcriptData && config?.donationTranscriptChannelId) {
         const transcriptChannel = await client.channels.fetch(config.donationTranscriptChannelId).catch(() => null);
         if (transcriptChannel?.isSendable?.()) {
@@ -1483,7 +1685,6 @@ const donationOrderCompleteHandler = {
         }
       }
 
-      // 5. Send 3-second auto-close notice and delete channel
       const closingEmbed = applyServerBranding(
         createEmbed({
           title: '✅ Donation Completed',
@@ -1609,7 +1810,6 @@ const donationConfirmOrderHandler = {
         row.components?.some((c) => c.customId === 'donation_open_form' || c.customId === 'donation_terms')
       );
 
-      // Stage 1: User clicks green "Confirm" button on welcome message after submitting form
       if (isWelcomeMessage) {
         const cachedForm = submittedDonationForms.get(String(interaction.channelId));
         let summaryMsg = null;
@@ -1634,7 +1834,16 @@ const donationConfirmOrderHandler = {
           return;
         }
 
+        if (cachedForm && cachedForm.canConfirmPayment === false) {
+          await interaction.reply({
+            content: 'This donation type does not have a confirmed price yet (TBA). Please wait for staff to set the price or edit the form with a valid amount.',
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
+
         const oldSummaryEmbed = summaryMsg?.embeds?.[0];
+        const typeLabel = cachedForm?.typeLabel || 'Donation';
         const ign = cachedForm?.ign || extractFieldValue(oldSummaryEmbed, 'In-Game Name / ID');
         const packageAmount = cachedForm?.packageAmount || extractFieldValue(oldSummaryEmbed, 'Package / Total');
         const notes = cachedForm?.notes || extractFieldValue(oldSummaryEmbed, 'Notes');
@@ -1644,6 +1853,7 @@ const donationConfirmOrderHandler = {
           description: [
             `Hello ${interaction.user}, your order has been confirmed!`,
             '',
+            `**Donation Type:** \`${typeLabel}\``,
             `**In-Game Name / ID:** \`${ign}\``,
             `**Package / Amount:** \`${packageAmount}\``,
             `**Notes:** ${notes}`,
@@ -1670,7 +1880,9 @@ const donationConfirmOrderHandler = {
             components: [buildPaymentSelectionRow(welcomeMessageId)],
           }).catch(() => null);
           submittedDonationForms.set(String(interaction.channelId), {
+            ...(cachedForm || {}),
             ign,
+            typeLabel,
             packageAmount,
             notes,
             summaryMessageId: sentMsg?.id || null,
@@ -1679,7 +1891,6 @@ const donationConfirmOrderHandler = {
         return;
       }
 
-      // Stage 2: Legacy fallback if Confirm Donation is clicked
       const oldEmbed = clickedEmbed;
       const paymentField = oldEmbed?.fields?.find(
         (f) => f.name === 'Payment Method' || f.name === 'Metode pembayaran'
@@ -1959,6 +2170,7 @@ export {
   donationTermsHandler,
   donationTermsAgreeHandler,
   openDonationFormHandler,
+  donationSelectTypeHandler,
   donationFormModalHandler,
   donationSelectPaymentHandler,
   donationOpenPayPalCheckoutHandler,
