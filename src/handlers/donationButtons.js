@@ -211,40 +211,14 @@ async function captureChannelTranscript(channel, guild) {
   return { fileName, content };
 }
 
-async function sendTranscriptButtonDm({ client, channel, ticketData, oldEmbed, transcriptData }) {
-  if (!transcriptData) return;
-
-  const candidateIds = [
-    ticketData?.userId,
-    ticketData?.creatorId,
-    ticketData?.ownerId,
-    ...(oldEmbed?.description?.match(/<@!?(\d+)>/g)?.map((m) => m.replace(/\D/g, '')) || []),
-  ].filter(Boolean);
-
-  const uniqueUserIds = [...new Set(candidateIds)];
-  let targetUser = null;
-
-  for (const uid of uniqueUserIds) {
-    targetUser = await client.users.fetch(uid).catch(() => null);
-    if (targetUser && !targetUser.bot) break;
-  }
-
-  if (!targetUser) return;
-
-  const transcriptRow = new ActionRowBuilder().addComponents(
+function buildTranscriptButtonRow(channelId) {
+  return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`donation_view_transcript:${channel.id}`)
+      .setCustomId(`donation_view_transcript:${channelId}`)
       .setLabel('View Transcript')
       .setEmoji('📄')
       .setStyle(ButtonStyle.Secondary)
   );
-
-  await targetUser.send({
-    content: `📄 Arsip transkrip untuk tiket **#${channel.name}** telah siap. Klik tombol di bawah untuk melihat atau mengunduh transkrip percakapan:`,
-    components: [transcriptRow],
-  }).catch((err) => {
-    logger.warn('Failed to send transcript button DM:', { userId: targetUser.id, error: err.message });
-  });
 }
 
 function parseAmountNumber(rawText = '') {
@@ -1296,22 +1270,15 @@ const donationOrderCompleteHandler = {
         }).catch(() => {});
       }
 
-      const transcriptData = await captureChannelTranscript(interaction.channel, interaction.guild);
+      await captureChannelTranscript(interaction.channel, interaction.guild);
+      const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
 
-      await closeDonationTicket(interaction.channel, interaction.user, 'done').catch(() => {});
-
-      await sendTranscriptButtonDm({
-        client,
-        channel: interaction.channel,
-        ticketData,
-        oldEmbed,
-        transcriptData,
-      });
+      await closeDonationTicket(interaction.channel, interaction.user, 'done', { transcriptRow }).catch(() => {});
 
       await safeSendInteractionReply(interaction, {
         embeds: [
           applyServerBranding(
-            successEmbed('Donasi Selesai & Ditutup', 'Tiket selesai diproses, DM transkrip terkirim, dan channel akan dihapus otomatis dalam **3 detik**.'),
+            successEmbed('Donasi Selesai & Ditutup', 'Tiket selesai diproses, tombol transkrip disertakan pada DM penutupan tiket, dan channel akan dihapus otomatis dalam **3 detik**.'),
             interaction.guild,
             '#57F287'
           ),
