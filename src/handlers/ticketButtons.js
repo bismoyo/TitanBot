@@ -11,11 +11,25 @@ import { getTicketPermissionContext } from '../utils/ticket/ticketPermissions.js
 import { PRIORITY_MAP } from '../utils/helpers.js';
 
 const TICKET_TYPES = {
-  donation: { label: 'Donation', emoji: '💎', footerPrefix: 'Donation Ticket ID' },
-  bug: { label: 'Bug Reports', emoji: '🐛', footerPrefix: 'Ticket ID' },
-  cheat: { label: 'Cheat Reports', emoji: '🚨', footerPrefix: 'Ticket ID' },
-  support: { label: 'Support', emoji: '🎫', footerPrefix: 'Ticket ID' },
+  donation: { label: 'Donation', emoji: '💎' },
+  bug: { label: 'Bug Reports', emoji: '🐛' },
+  cheat: { label: 'Cheat Reports', emoji: '🚨' },
+  support: { label: 'Support', emoji: '🎫' },
 };
+
+function applyGuildFooter(embed, guild) {
+  if (!embed) return embed;
+  const brandName = guild?.name || 'RF Online : Absolute Zero';
+  const brandIcon = guild?.iconURL?.() || undefined;
+
+  if (typeof embed.setFooter === 'function') {
+    embed.setFooter({ text: brandName, iconURL: brandIcon });
+  }
+  if (typeof embed.setTimestamp === 'function') {
+    embed.setTimestamp();
+  }
+  return embed;
+}
 
 function escapeHtml(text) {
   if (!text) return '';
@@ -52,12 +66,11 @@ function buildTicketNotificationEmbed({ action, channel, actor, categoryInfo, ex
         extraText ? `**Reason:** ${extraText}` : null,
       ].filter(Boolean).join('\n');
 
-  return createEmbed({
+  return applyGuildFooter(createEmbed({
     title,
     description,
     color: isClaim ? 0x2ecc71 : 0xe74c3c,
-    footer: { text: `${categoryInfo.footerPrefix}: ${channel?.id || '-'}` },
-  });
+  }), channel?.guild);
 }
 
 async function sendTicketOwnerDm(interaction, ticketData, embed) {
@@ -127,29 +140,6 @@ async function assertTicketPermission(interaction, client, actionLabel, options 
       ErrorTypes.PERMISSION,
       `${permissionMessage}\n\nYou cannot ${actionLabel}.`
     );
-  }
-
-  return context;
-}
-
-async function ensureTicketPermission(interaction, client, actionLabel, options = {}) {
-  const { allowTicketCreator = false } = options;
-
-  const context = await getTicketPermissionContext({ client, interaction });
-
-  if (!context.ticketData) {
-    await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'This action can only be used in a valid ticket channel.' });
-    return null;
-  }
-
-  const allowed = allowTicketCreator ? context.canCloseTicket : context.canManageTicket;
-  if (!allowed) {
-    const permissionMessage = allowTicketCreator
-      ? 'You must have **Manage Channels**, the configured **Ticket Staff Role**, or be the **ticket creator**.'
-      : 'You must have **Manage Channels** or the configured **Ticket Staff Role**.';
-
-    await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: `${permissionMessage}\n\nYou cannot ${actionLabel}.` });
-    return null;
   }
 
   return context;
@@ -309,10 +299,10 @@ const createTicketModalHandler = {
       await interaction.editReply({
         content: null,
         components: [],
-        embeds: [successEmbed(
+        embeds: [applyGuildFooter(successEmbed(
           'Ticket Created',
           `Your ticket has been created in ${channel}!\n**Category:** ${TICKET_TYPES[ticketType]?.label || 'Support'}\n**Priority:** ${info.emoji ? `${info.emoji} ` : ''}${info.label || priority}`
-        )]
+        ), interaction.guild)]
       });
     } catch (error) {
       await handleInteractionError(interaction, error, { type: 'button', handler: 'ticket', customId: interaction.customId });
@@ -442,7 +432,7 @@ const priorityTicketHandler = {
       }
 
       await updateTicketPriority(interaction.channel, priority, interaction.user);
-      await interaction.editReply({ embeds: [successEmbed('Priority Updated', `Ticket priority set to **${priority.toUpperCase()}**.`)] });
+      await interaction.editReply({ embeds: [applyGuildFooter(successEmbed('Priority Updated', `Ticket priority set to **${priority.toUpperCase()}**.`), interaction.guild)] });
     } catch (error) {
       logger.error('Error updating ticket priority:', error);
       if (!interaction.replied && !interaction.deferred) {
@@ -467,7 +457,7 @@ const unclaimTicketHandler = {
 
       const { unclaimTicket } = await import('../services/ticket.js');
       await unclaimTicket(interaction.channel, interaction.member);
-      await interaction.editReply({ embeds: [successEmbed('Ticket Unclaimed', 'This ticket has been unclaimed.')] });
+      await interaction.editReply({ embeds: [applyGuildFooter(successEmbed('Ticket Unclaimed', 'This ticket has been unclaimed.'), interaction.guild)] });
     } catch (error) {
       logger.error('Error unclaiming ticket:', error);
       if (!interaction.replied && !interaction.deferred) {
@@ -491,12 +481,12 @@ const reopenTicketHandler = {
       if (!deferSuccess) return;
 
       const { reopenTicket } = await import('../services/ticket.js');
-      const { movedToOpenCategory, openCategoryMoveFailed } = await reopenTicket(interaction.channel, interaction.member);
+      const { openCategoryMoveFailed } = await reopenTicket(interaction.channel, interaction.member);
       let reopenMessage = 'This ticket has been reopened.';
       if (openCategoryMoveFailed) {
         reopenMessage += ' Note: Could not move the channel back to the open tickets category.';
       }
-      await interaction.editReply({ embeds: [successEmbed('Ticket Reopened', reopenMessage)] });
+      await interaction.editReply({ embeds: [applyGuildFooter(successEmbed('Ticket Reopened', reopenMessage), interaction.guild)] });
     } catch (error) {
       logger.error('Error reopening ticket:', error);
       if (!interaction.replied && !interaction.deferred) {
@@ -521,7 +511,7 @@ const deleteTicketHandler = {
 
       const { deleteTicket } = await import('../services/ticket.js');
       await deleteTicket(interaction.channel, interaction.member);
-      await interaction.editReply({ embeds: [successEmbed('Ticket Deleted', 'This ticket will be deleted shortly.')] });
+      await interaction.editReply({ embeds: [applyGuildFooter(successEmbed('Ticket Deleted', 'This ticket will be deleted shortly.'), interaction.guild)] });
     } catch (error) {
       logger.error('Error deleting ticket:', error);
       if (!interaction.replied && !interaction.deferred) {
