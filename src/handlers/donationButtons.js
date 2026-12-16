@@ -1293,37 +1293,41 @@ const donationOrderCompleteHandler = {
         embeds: [closingEmbed],
       }).catch(() => {});
 
-      // 3. Simpan DB, buat transkrip, & kirim DM secara paralel
-      const saveDbPromise = getDonationTicketData(interaction.guildId, interaction.channelId)
-        .then((ticketData) => {
-          if (!ticketData) return;
-          ticketData.fulfillment = {
-            ...(ticketData.fulfillment || {}),
-            status: 'completed',
-            completedBy: interaction.user.id,
-            completedAt: new Date().toISOString(),
-          };
-          return saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData);
-        })
-        .catch(() => {});
+      // 3. Simpan DB, buat transkrip, & jalankan closeDonationTicket (dibatasi timeout 4 detik agar tidak menggantung)
+      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
+      if (ticketData) {
+        ticketData.fulfillment = {
+          ...(ticketData.fulfillment || {}),
+          status: 'completed',
+          completedBy: interaction.user.id,
+          completedAt: new Date().toISOString(),
+        };
+        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
+      }
 
-      const closeAndDmPromise = (async () => {
-        await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
-        const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
-        await closeDonationTicket(interaction.channel, interaction.user, 'done', {
-          transcriptRow,
-          sendDm: true,
-        }).catch(() => {});
-      })();
+      await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
+      const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
 
-      await Promise.allSettled([saveDbPromise, closeAndDmPromise]);
+      const closePromise = closeDonationTicket(interaction.channel, interaction.user, 'done', {
+        transcriptRow,
+        sendDm: true,
+      }).catch((err) => {
+        logger.warn('closeDonationTicket error:', { channelId: interaction.channelId, error: err.message });
+      });
 
-      // 4. Tunggu 3 detik lalu hapus channel tiket
+      const timeoutPromise = new Promise((resolve) => setTimeout(resolve, 4000));
+      await Promise.race([closePromise, timeoutPromise]);
+
+      // 4. Tunggu 3 detik lalu pastikan channel benar-benar dihapus
       setTimeout(async () => {
-        try {
-          await deleteDonationTicket(interaction.channel, interaction.member);
-        } catch {
-          await interaction.channel?.delete('Donation completed').catch(() => {});
+        const channelId = interaction.channel?.id;
+        await deleteDonationTicket(interaction.channel, interaction.member).catch(() => {});
+
+        // Jika channel masih ada setelah deleteDonationTicket dipanggil, paksa hapus langsung
+        if (channelId && interaction.guild?.channels?.cache?.has(channelId)) {
+          await interaction.channel.delete('Donation completed').catch((err) => {
+            logger.error('Failed to force delete ticket channel:', { channelId, error: err.message });
+          });
         }
       }, 3000);
     } catch (error) {
