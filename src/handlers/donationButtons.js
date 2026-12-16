@@ -514,7 +514,7 @@ function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = fal
         .setLabel('Cek Pembayaran')
         .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
-        .setCustomId('donation_simulate_paid')
+        .setCustomId('donation_check_payment:dev')
         .setLabel('Test Paid (Dev)')
         .setStyle(ButtonStyle.Secondary),
     );
@@ -1007,7 +1007,9 @@ const donationCheckPaymentHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const isSimulated = interaction.customId === 'donation_simulate_paid';
+      const isSimulated =
+        interaction.customId === 'donation_simulate_paid' ||
+        interaction.customId === 'donation_check_payment:dev';
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
