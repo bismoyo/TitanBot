@@ -1250,7 +1250,9 @@ const donationOrderCompleteHandler = {
           completedBy: interaction.user.id,
           completedAt: new Date().toISOString(),
         };
-        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
+        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch((err) => {
+          logger.warn('Failed saving completed ticket data:', { channelId: interaction.channelId, error: err.message });
+        });
       }
 
       setChannelStatusLight(interaction.channel, 'done').catch(() => {});
@@ -1274,13 +1276,15 @@ const donationOrderCompleteHandler = {
         }).catch(() => {});
       }
 
-      await captureChannelTranscript(interaction.channel, interaction.guild);
+      await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
       const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
 
       await closeDonationTicket(interaction.channel, interaction.user, 'done', {
         transcriptRow,
         sendDm: true,
-      }).catch(() => {});
+      }).catch((err) => {
+        logger.warn('Error during closeDonationTicket on complete:', { channelId: interaction.channelId, error: err.message });
+      });
 
       await safeSendInteractionReply(interaction, {
         embeds: [
@@ -1292,13 +1296,9 @@ const donationOrderCompleteHandler = {
         ],
       });
 
-      setTimeout(async () => {
-        try {
-          await deleteDonationTicket(interaction.channel, interaction.member);
-        } catch {
-          await interaction.channel?.delete('Donation order completed').catch(() => {});
-        }
-      }, 3000);
+      await deleteDonationTicket(interaction.channel, interaction.member).catch((err) => {
+        logger.warn('Error deleting donation ticket on complete:', { channelId: interaction.channelId, error: err.message });
+      });
     } catch (error) {
       logger.error('Error completing donation order:', error);
       await safeSendInteractionReply(interaction, {
