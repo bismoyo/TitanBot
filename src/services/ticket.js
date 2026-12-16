@@ -22,6 +22,37 @@ const TICKET_DELETE_DELAY_MS = 3000;
 const TICKET_DELETE_DELAY_SECONDS = Math.floor(TICKET_DELETE_DELAY_MS / 1000);
 const TICKET_SERVICE = 'ticketService';
 
+const TICKET_CATEGORY_INFO = {
+  donation: {
+    label: 'Donation',
+    emoji: '💎',
+    note: 'Verifikasi pembayaran & pengiriman item/benefit donasi.',
+  },
+  bug: {
+    label: 'Bug Reports',
+    emoji: '🐛',
+    note: 'Pengecekan reproduksi bug & langkah perbaikan sistem.',
+  },
+  cheat: {
+    label: 'Cheat Reports',
+    emoji: '🚨',
+    note: 'Investigasi laporan pelanggaran & bukti terkait.',
+  },
+  support: {
+    label: 'Support',
+    emoji: '🎫',
+    note: 'Penanganan kendala umum oleh tim staf.',
+  },
+};
+
+function resolveTicketCategoryInfo(channel, ticketData) {
+  const raw = `${ticketData?.category || ticketData?.type || ''} ${channel?.name || ''}`.toLowerCase();
+  if (raw.includes('donation')) return TICKET_CATEGORY_INFO.donation;
+  if (raw.includes('bug')) return TICKET_CATEGORY_INFO.bug;
+  if (raw.includes('cheat')) return TICKET_CATEGORY_INFO.cheat;
+  return TICKET_CATEGORY_INFO.support;
+}
+
 function ticketUserError(message, userMessage, type = ErrorTypes.VALIDATION, context = {}) {
   throw createError(message, type, userMessage, { service: TICKET_SERVICE, ...context });
 }
@@ -237,6 +268,7 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
     const config = await getGuildConfig(channel.client, channel.guild.id);
     const dmOnClose = config.dmOnClose !== false;
     const closedCategoryId = config.ticketClosedCategoryId || null;
+    const categoryInfo = resolveTicketCategoryInfo(channel, ticketData);
     let movedToClosedCategory = false;
 
     ticketData.status = 'closed';
@@ -267,20 +299,20 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
         const ticketCreator = await channel.client.users.fetch(ticketData.userId).catch(() => null);
         if (ticketCreator) {
           const dmEmbed = createEmbed({
-            title: '🎫 Your Ticket Has Been Closed',
-            description: `Your ticket **${channel.name}** has been closed.\n\n**Reason:** ${reason}\n**Closed by:** ${closer.tag}\n**Closed at:** <t:${Math.floor(Date.now() / 1000)}:F>\n\nThank you for using our support system! If you have any further questions, feel free to create a new ticket.`,
+            title: `${categoryInfo.emoji} ${categoryInfo.label} Ticket Closed`,
+            description: `Your **${categoryInfo.label}** ticket (**${channel.name}**) has been closed.\n\n**Category:** ${categoryInfo.emoji} ${categoryInfo.label}\n**Keterangan:** ${categoryInfo.note}\n**Reason:** ${reason}\n**Closed by:** ${closer.tag}\n**Closed at:** <t:${Math.floor(Date.now() / 1000)}:F>\n\nThank you for using our support system! If you have any further questions, feel free to create a new ticket.`,
             color: '#e74c3c',
-            footer: { text: `Ticket ID: ${ticketData.id}` }
+            footer: { text: `Ticket ID: ${ticketData.id} • ${categoryInfo.label}` }
           });
 
           await ticketCreator.send({ embeds: [dmEmbed] });
 
           try {
             const feedbackEmbed = createEmbed({
-              title: '⭐ How was your support experience?',
-              description: `We'd love to know how we did with **${channel.name}**.\nSelect a rating below — it only takes a second!`,
+              title: `⭐ ${categoryInfo.label} Support Feedback`,
+              description: `We'd love to know how we did with your **${categoryInfo.label}** ticket (**${channel.name}**).\n**Keterangan:** ${categoryInfo.note}\nSelect a rating below — it only takes a second!`,
               color: '#F1C40F',
-              footer: { text: 'Your feedback helps us improve.' },
+              footer: { text: `Your feedback helps us improve ${categoryInfo.label}.` },
             });
 
             const base = `ticket_feedback:${channel.guild.id}:${channel.id}`;
