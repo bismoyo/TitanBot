@@ -9,6 +9,8 @@ const FORBIDDEN_TOPICS_AND_WORDS = [
   // Topik terlarang (RMT, cheat, eksploitasi)
   'rmt',
   'real money trade',
+  'wts',
+  'wtb',
   'jual beli akun',
   'jual akun',
   'beli akun',
