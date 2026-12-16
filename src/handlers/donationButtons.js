@@ -85,7 +85,7 @@ function scheduleInvoiceExpiryTimer({ client, guild, channel, message, user, old
         const expiredEmbed = applyServerBranding(
           createEmbed({
             title: 'Invoice Expired',
-            description: `${oldEmbed.description || `Hello ${user}`}\n\nWaktu pembayaran telah habis. Invoice otomatis dibatalkan dan tiket ditutup.`,
+            description: `${oldEmbed.description || `Hello ${user}`}\n\nWaktu pembayaran telah habis. Invoice otomatis dibatalkan dan tiket akan dihapus.`,
             color: '#ED4245',
             fields: updatedFields,
           }),
@@ -99,11 +99,12 @@ function scheduleInvoiceExpiryTimer({ client, guild, channel, message, user, old
         }).catch(() => {});
       }
 
-      await channel.send({
-        content: `${user} Waktu pembayaran invoice telah habis. Invoice otomatis dibatalkan dan tiket ini akan ditutup.`,
-      }).catch(() => {});
-
-      await closeDonationTicket(channel, client.user, 'Invoice expired (payment timeout)');
+      const botMember = guild.members?.me || (await guild.members?.fetchMe?.().catch(() => null));
+      if (botMember) {
+        await deleteDonationTicket(channel, botMember);
+      } else {
+        await channel.delete('Invoice expired (payment timeout)').catch(() => {});
+      }
     } catch (err) {
       logger.error('Error handling automatic invoice expiration:', { channelId: channel.id, error: err.message });
     }
@@ -1250,7 +1251,7 @@ const donationCancelInvoiceHandler = {
 
         const cancelledEmbed = applyServerBranding(createEmbed({
           title: 'Invoice Cancelled',
-          description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nInvoice cancelled by ${interaction.user}. This ticket channel will be closed automatically.`,
+          description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nInvoice cancelled by ${interaction.user}. This ticket channel will be deleted shortly.`,
           color: '#ED4245',
           fields: updatedFields,
         }), interaction.guild, '#ED4245');
@@ -1263,11 +1264,11 @@ const donationCancelInvoiceHandler = {
         await interaction.deferUpdate();
       }
 
-      await closeDonationTicket(interaction.channel, interaction.user, 'Invoice cancelled by user');
+      await deleteDonationTicket(interaction.channel, interaction.member);
     } catch (error) {
-      logger.error('Error cancelling donation invoice and closing channel:', error);
+      logger.error('Error cancelling donation invoice and deleting channel:', error);
       if (!interaction.replied && !interaction.deferred) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to cancel invoice and close ticket channel.' });
+        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to cancel invoice and delete ticket channel.' });
       }
     }
   },
@@ -1349,25 +1350,22 @@ const closeDonationHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
       await assertDonationPermission(interaction, client, 'close this donation ticket', { allowTicketCreator: true }, 2000);
+      clearInvoiceExpiryTimer(interaction.channelId);
 
-      const modal = new ModalBuilder()
-        .setCustomId('donation_close_modal')
-        .setTitle('Close Donation Ticket');
+      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
+      if (!deferSuccess) return;
 
-      const reasonInput = new TextInputBuilder()
-        .setCustomId('reason')
-        .setLabel('Reason for closing (optional)')
-        .setStyle(TextInputStyle.Paragraph)
-        .setPlaceholder('Add an optional reason for closing this donation ticket...')
-        .setRequired(false)
-        .setMaxLength(1000);
-
-      modal.addComponents(new ActionRowBuilder().addComponents(reasonInput));
-      await interaction.showModal(modal);
+      await deleteDonationTicket(interaction.channel, interaction.member);
+      const deletedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Deleted', 'This donation ticket will be deleted shortly.'),
+        interaction.guild,
+        '#57F287'
+      );
+      await interaction.editReply({ embeds: [deletedEmbed] });
     } catch (error) {
-      logger.error('Error closing donation ticket:', error);
+      logger.error('Error deleting donation ticket on close button:', error);
       if (!interaction.replied && !interaction.deferred) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Could not open donation ticket close form.' });
+        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to delete the donation ticket.' });
       }
     }
   },
@@ -1384,19 +1382,16 @@ const closeDonationModalHandler = {
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
-      const providedReason = interaction.fields.getTextInputValue('reason')?.trim();
-      const reason = providedReason || 'Closed via donation ticket button without a specific reason.';
-
-      await closeDonationTicket(interaction.channel, interaction.user, reason);
-      const closedEmbed = applyServerBranding(
-        successEmbed('Donation Ticket Closed', 'This donation ticket has been closed.'),
+      await deleteDonationTicket(interaction.channel, interaction.member);
+      const deletedEmbed = applyServerBranding(
+        successEmbed('Donation Ticket Deleted', 'This donation ticket will be deleted shortly.'),
         interaction.guild,
         '#57F287'
       );
-      await interaction.editReply({ embeds: [closedEmbed] });
+      await interaction.editReply({ embeds: [deletedEmbed] });
     } catch (error) {
       logger.error('Error submitting close donation modal:', error);
-      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while closing the donation ticket.' }).catch(() => {});
+      await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while deleting the donation ticket.' }).catch(() => {});
     }
   },
 };
