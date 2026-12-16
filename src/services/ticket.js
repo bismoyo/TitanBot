@@ -392,7 +392,7 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
 
           try {
             const feedbackEmbed = createEmbed({
-              title: `⭐ How was your ${categoryInfo.label} support experience?`,
+              title: `⭐ How was your ${categoryInfo.label.toLowerCase()} experience?`,
               description: `We'd love to know how we did with your **${categoryInfo.label}** ticket (**${channel.name}**).\nSelect a rating below — it only takes a second!`,
               color: '#F1C40F',
               footer: { text: 'Your feedback helps us improve.' },
