@@ -1293,7 +1293,7 @@ const donationOrderCompleteHandler = {
         embeds: [closingEmbed],
       }).catch(() => {});
 
-      // 3. Simpan DB & buat transkrip
+      // 3. Simpan DB & simpan transkrip ke memori untuk tombol View Transcript
       const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
       if (ticketData) {
         ticketData.fulfillment = {
@@ -1305,10 +1305,10 @@ const donationOrderCompleteHandler = {
         await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
       }
 
-      const transcriptData = await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
+      await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
       const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
 
-      // 4. Cari ID donor (dari ticketData atau mention di embed) & kirim DM langsung
+      // 4. Cari ID donor & kirim DM penutupan (hanya tombol View Transcript, tanpa lampiran file di atas) + DM Feedback
       const donorId =
         ticketData?.userId ||
         oldEmbed?.description?.match(/<@!?(\d+)>/)?.[1] ||
@@ -1326,7 +1326,7 @@ const donationOrderCompleteHandler = {
               `**Completed by:** ${interaction.user.tag}`,
               `**Closed at:** <t:${Math.floor(Date.now() / 1000)}:F>`,
               '',
-              'Thank you for your support! Klik **View Transcript** di bawah untuk melihat arsip percakapan.',
+              'Thank you for your support! Klik tombol **View Transcript** di bawah untuk melihat atau mengunduh arsip percakapan.',
             ].join('\n'),
             color: '#57F287',
             footer: { text: `Donation Ticket ID: ${ticketData?.id || interaction.channel.id}` },
@@ -1335,16 +1335,48 @@ const donationOrderCompleteHandler = {
           '#57F287'
         );
 
-        const dmFiles = transcriptData
-          ? [new AttachmentBuilder(Buffer.from(transcriptData.content, 'utf-8'), { name: transcriptData.fileName })]
-          : [];
-
         await ticketCreator.send({
           embeds: [dmEmbed],
           components: [transcriptRow],
-          files: dmFiles,
         }).catch((dmError) => {
           logger.warn(`Could not send completion DM to user ${donorId}: ${dmError.message}`);
+        });
+
+        // Kirim DM Survey Feedback setelah DM penutupan
+        const feedbackEmbed = applyServerBranding(
+          createEmbed({
+            title: '⭐ How was your donation experience?',
+            description: `We'd love to know how we did with **${interaction.channel.name}**.\nSelect a rating below — it only takes a second!`,
+            color: '#F1C40F',
+          }),
+          interaction.guild,
+          '#F1C40F'
+        );
+
+        const base = `donation_feedback:${interaction.guildId}:${interaction.channelId}`;
+        const starsRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`${base}:1`).setLabel('⭐ 1').setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(`${base}:2`).setLabel('⭐ 2').setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(`${base}:3`).setLabel('⭐ 3').setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(`${base}:4`).setLabel('⭐ 4').setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(`${base}:5`).setLabel('⭐ 5').setStyle(ButtonStyle.Primary),
+        );
+        const declineRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`donation_feedback_comment:${interaction.guildId}:${interaction.channelId}`)
+            .setLabel('✍️ Add Comment')
+            .setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder()
+            .setCustomId(`donation_feedback_decline:${interaction.guildId}:${interaction.channelId}`)
+            .setLabel('❌ No thanks')
+            .setStyle(ButtonStyle.Secondary),
+        );
+
+        await ticketCreator.send({
+          embeds: [feedbackEmbed],
+          components: [starsRow, declineRow],
+        }).catch((feedbackError) => {
+          logger.warn(`Could not send feedback survey to user ${donorId}: ${feedbackError.message}`);
         });
       }
 
@@ -1353,7 +1385,7 @@ const donationOrderCompleteHandler = {
         transcriptRow,
         sendDm: false,
       }).catch(() => {});
-
+      
       // 6. Tunggu 3 detik lalu pastikan channel benar-benar dihapus
       setTimeout(async () => {
         const channelId = interaction.channel?.id;
