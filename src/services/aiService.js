@@ -78,7 +78,7 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
   if (!ticketData || ticketData.status !== 'open') return null;
 
   // Berhenti otomatis jika tiket sudah di-claim oleh staf
-  if (ticketData.claimedBy) return null;
+  if (ticketData.claimedBy || ticketData.claimerId || ticketData.claimed) return null;
 
   // Hanya balas pesan dari pembuat tiket (bukan staf / user lain)
   if (message.author.id !== ticketData.userId) return null;
@@ -90,7 +90,7 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
     const fetched = await channel.messages.fetch({ limit: 15 }).catch(() => null);
     const history = fetched ? [...fetched.values()].reverse() : [];
 
-    // Batasi maksimal 3 kali balasan lanjutan AI per tiket agar tidak spam
+    // Batasi jumlah balasan AI per tiket agar tidak spam
     const aiReplyCount = history.filter(
       (m) => m.author?.id === channel.client.user?.id && m.embeds?.[0]?.title === '🤖 AI Support Assistant'
     ).length;
