@@ -18,11 +18,17 @@ import {
   isValidCountingMessage,
   recordCorrectCount,
 } from '../services/countingGameService.js';
-import { getTicketData } from '../utils/database.js';
-import { generateTicketFollowUpReply } from '../services/aiService.js';
+import { getTicketData, getDonationTicketData } from '../utils/database.js';
+import {
+  generateTicketFollowUpReply,
+  generateChannelChatReply,
+  getConfiguredAiChannelIds,
+} from '../services/aiService.js';
 
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
 const MESSAGE_XP_RATE_LIMIT_WINDOW_MS = 10000;
+const PUBLIC_AI_RATE_LIMIT_ATTEMPTS = 1;
+const PUBLIC_AI_RATE_LIMIT_WINDOW_MS = 20000; // Cooldown 20 detik per user di channel publik
 
 export default {
   name: Events.MessageCreate,
@@ -37,9 +43,13 @@ export default {
         return;
       }
 
-      await handlePrefixCommand(message, client);
-
-      await handleTicketAiFollowUp(message);
+      const prefixHandled = await handlePrefixCommand(message, client);
+      if (!prefixHandled) {
+        const ticketAiHandled = await handleTicketAiFollowUp(message);
+        if (!ticketAiHandled) {
+          await handlePublicChannelAi(message, client);
+        }
+      }
 
       await handleLeveling(message, client);
     } catch (error) {
@@ -51,17 +61,22 @@ export default {
 async function handleTicketAiFollowUp(message) {
   try {
     if (!message.content || message.content.trim().length === 0) {
-      return;
+      return false;
     }
 
     const ticketData = await getTicketData(message.guild.id, message.channel.id).catch(() => null);
-    if (!ticketData || ticketData.status !== 'open') {
-      return;
+    if (!ticketData) {
+      return false;
     }
 
-    // Berhenti otomatis jika tiket sudah di-claim staf atau pengirim bukan pembuat tiket
+    // Channel ini adalah tiket reguler: tangani follow-up jika memenuhi syarat,
+    // dan kembalikan true agar tidak diteruskan ke handler AI channel publik.
+    if (ticketData.status !== 'open') {
+      return true;
+    }
+
     if (ticketData.claimedBy || ticketData.claimerId || ticketData.claimed || message.author.id !== ticketData.userId) {
-      return;
+      return true;
     }
 
     await message.channel.sendTyping().catch(() => {});
@@ -73,7 +88,7 @@ async function handleTicketAiFollowUp(message) {
     });
 
     if (!aiFollowUp) {
-      return;
+      return true;
     }
 
     const aiEmbed = createEmbed({
@@ -91,8 +106,95 @@ async function handleTicketAiFollowUp(message) {
       embeds: [aiEmbed],
       allowedMentions: { repliedUser: false },
     }).catch(() => {});
+
+    return true;
   } catch (error) {
     logger.error('Error handling ticket AI follow-up:', error);
+    return false;
+  }
+}
+
+async function handlePublicChannelAi(message, client) {
+  try {
+    if (!message.content || message.content.trim().length === 0) {
+      return false;
+    }
+
+    // Jangan pernah merespons di dalam channel donation ticket
+    const donationTicket = await getDonationTicketData(message.guild.id, message.channel.id).catch(() => null);
+    if (donationTicket) {
+      return false;
+    }
+
+    const aiChannelIds = getConfiguredAiChannelIds();
+    const isDedicatedAiChannel = aiChannelIds.has(message.channel.id);
+
+    // Cek apakah bot di-mention langsung (bukan @everyone/@here) atau pesannya di-reply
+    const botId = client.user?.id;
+    const isDirectMention = Boolean(
+      botId &&
+      !message.mentions.everyone &&
+      message.mentions.users?.has(botId)
+    );
+
+    let isReplyToBot = false;
+    if (!isDedicatedAiChannel && !isDirectMention && message.reference?.messageId && botId) {
+      const refMsg = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
+      isReplyToBot = refMsg?.author?.id === botId;
+    }
+
+    if (!isDedicatedAiChannel && !isDirectMention && !isReplyToBot) {
+      return false;
+    }
+
+    // Hilangkan tag <@botId> dari pertanyaan agar bersih dibaca Gemini
+    const cleanQuestion = botId
+      ? message.content.replace(new RegExp(`<@!?${botId}>`, 'g'), '').trim()
+      : message.content.trim();
+
+    if (!cleanQuestion) {
+      return false;
+    }
+
+    // Cooldown 20 detik per user di channel publik agar hemat kuota & anti-spam
+    const rateLimitKey = `public-ai:${message.guild.id}:${message.author.id}`;
+    const canAsk = await checkRateLimit(rateLimitKey, PUBLIC_AI_RATE_LIMIT_ATTEMPTS, PUBLIC_AI_RATE_LIMIT_WINDOW_MS);
+    if (!canAsk) {
+      return false;
+    }
+
+    await message.channel.sendTyping().catch(() => {});
+
+    const aiReply = await generateChannelChatReply({
+      message,
+      cleanQuestion,
+      isDedicatedAiChannel,
+    });
+
+    if (!aiReply) {
+      return false;
+    }
+
+    const aiEmbed = createEmbed({
+      title: isDedicatedAiChannel ? '🤖 AI FAQ & Server Assistant' : '🤖 Absolute Zero AI',
+      description: aiReply,
+      color: 0x3498db,
+    })
+      .setFooter({
+        text: message.guild.name || 'RF Online : Absolute Zero',
+        iconURL: message.guild.iconURL() || undefined,
+      })
+      .setTimestamp();
+
+    await message.reply({
+      embeds: [aiEmbed],
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+
+    return true;
+  } catch (error) {
+    logger.error('Error handling public channel AI:', error);
+    return false;
   }
 }
 
@@ -103,7 +205,7 @@ async function handlePrefixCommand(message, client) {
     const parsed = parsePrefixCommand(message.content, prefix);
     
     if (!parsed) {
-      return; 
+      return false; 
     }
 
     let { commandName, args } = parsed;
@@ -122,7 +224,7 @@ async function handlePrefixCommand(message, client) {
 
     if (!command) {
       logger.warn(`Command not found: ${resolvedCommandName}`);
-      return; 
+      return false; 
     }
 
     if (isMaintenanceMode() && !isBotOwner(message.author.id)) {
@@ -133,7 +235,7 @@ async function handlePrefixCommand(message, client) {
           color: 'warning',
         })],
       }).catch(() => {});
-      return;
+      return true;
     }
 
     if (!isCommandCategoryEnabled(command.category)) {
@@ -144,7 +246,7 @@ async function handlePrefixCommand(message, client) {
           color: 'error',
         })],
       }).catch(() => {});
-      return;
+      return true;
     }
 
     const restriction = getPrefixRestriction(command, args, resolveSubcommandAlias);
@@ -157,7 +259,7 @@ async function handlePrefixCommand(message, client) {
         });
         await message.channel.send({ embeds: [embed] }).catch(() => {});
       }
-      return;
+      return true;
     }
 
     if (!(await isCommandEnabled(client, message.guild.id, resolvePrefixAccessKey(command.data, args), command.category))) {
@@ -167,7 +269,7 @@ async function handlePrefixCommand(message, client) {
         color: 'error',
       });
       await message.channel.send({ embeds: [embed] }).catch(() => {});
-      return;
+      return true;
     }
 
     const mockInteractionForProtection = {
@@ -187,14 +289,16 @@ async function handlePrefixCommand(message, client) {
         color: 'error',
       });
       await message.channel.send({ embeds: [embed] }).catch(() => {});
-      return;
+      return true;
     }
 
     logger.info(`Executing prefix command: ${prefix}${commandName} (resolved to ${resolvedCommandName}) by ${message.author.tag}`);
     
     await executePrefixCommand(command, message, args, client, prefix, guildConfig);
+    return true;
   } catch (error) {
     logger.error('Error handling prefix command:', error);
+    return false;
   }
 }
 
