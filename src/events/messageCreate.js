@@ -18,6 +18,8 @@ import {
   isValidCountingMessage,
   recordCorrectCount,
 } from '../services/countingGameService.js';
+import { getTicketData } from '../utils/database.js';
+import { generateTicketFollowUpReply } from '../services/aiService.js';
 
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
 const MESSAGE_XP_RATE_LIMIT_WINDOW_MS = 10000;
@@ -37,12 +39,62 @@ export default {
 
       await handlePrefixCommand(message, client);
 
+      await handleTicketAiFollowUp(message);
+
       await handleLeveling(message, client);
     } catch (error) {
       logger.error('Error in messageCreate event:', error);
     }
   }
 };
+
+async function handleTicketAiFollowUp(message) {
+  try {
+    if (!message.content || message.content.trim().length === 0) {
+      return;
+    }
+
+    const ticketData = await getTicketData(message.guild.id, message.channel.id).catch(() => null);
+    if (!ticketData || ticketData.status !== 'open') {
+      return;
+    }
+
+    // Berhenti otomatis jika tiket sudah di-claim staf atau pengirim bukan pembuat tiket
+    if (ticketData.claimedBy || ticketData.claimerId || ticketData.claimed || message.author.id !== ticketData.userId) {
+      return;
+    }
+
+    await message.channel.sendTyping().catch(() => {});
+
+    const aiFollowUp = await generateTicketFollowUpReply({
+      channel: message.channel,
+      ticketData,
+      message,
+    });
+
+    if (!aiFollowUp) {
+      return;
+    }
+
+    const aiEmbed = createEmbed({
+      title: '🤖 AI Support Assistant',
+      description: aiFollowUp,
+      color: 0x3498db,
+    })
+      .setFooter({
+        text: message.guild.name || 'RF Online : Absolute Zero',
+        iconURL: message.guild.iconURL() || undefined,
+      })
+      .setTimestamp();
+
+    await message.reply({
+      embeds: [aiEmbed],
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+  } catch (error) {
+    logger.error('Error handling ticket AI follow-up:', error);
+  }
+}
 
 async function handlePrefixCommand(message, client) {
   try {
