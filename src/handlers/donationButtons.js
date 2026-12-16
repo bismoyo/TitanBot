@@ -277,11 +277,9 @@ function extractFieldValue(embed, fieldName, fallback = '-') {
 
   for (const label of labels) {
     const escaped = escapeRegExp(label);
-    // Format 1: **Label:** `nilai` atau **Label:** nilai
     const inlineMatch = desc.match(new RegExp(`\\*\\*${escaped}:\\*\\*\\s*\`?([^\`\\n]+)\`?`));
     if (inlineMatch?.[1]?.trim()) return inlineMatch[1].trim();
 
-    // Format 2: **Label**\nnilai
     const blockMatch = desc.match(new RegExp(`\\*\\*${escaped}\\*\\*\\n\`?([^\`\\n]+)\`?`));
     if (blockMatch?.[1]?.trim()) return blockMatch[1].trim();
   }
@@ -397,7 +395,7 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
           ? 'Scan QRIS di bawah dan bayar sesuai **Total tagihan**.'
           : 'Silakan bayar sesuai **Total tagihan**.',
         '',
-        'Setelah membayar, klik **Cek Pembayaran** untuk verifikasi otomatis lewat PayOra atau **Confirm Donation**.',
+        'Setelah membayar, klik **Cek Pembayaran** untuk verifikasi otomatis lewat PayOra.',
       ].join('\n')
     : `Kirim pembayaran ke PayPal **\`${PAYPAL_TARGET}\`** sesuai nominal **${packageText}** dengan catatan Order ID \`${orderId}\`, lalu klik **Confirm Donation**.`;
 
@@ -479,23 +477,15 @@ async function assertDonationPermission(interaction, client, actionLabel, option
 }
 
 function buildWelcomeActionRow({ formSubmitted = false, orderConfirmed = false } = {}) {
-  const buttons = [
+  return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('donation_terms')
       .setLabel('Terms & Conditions')
       .setStyle(ButtonStyle.Secondary),
-  ];
-
-  if (!formSubmitted) {
-    buttons.push(
-      new ButtonBuilder()
-        .setCustomId('donation_open_form')
-        .setLabel('Fill Donation Form')
-        .setStyle(ButtonStyle.Primary)
-    );
-  }
-
-  buttons.push(
+    new ButtonBuilder()
+      .setCustomId('donation_open_form')
+      .setLabel(formSubmitted ? 'Edit Formulir' : 'Fill Donation Form')
+      .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId('donation_confirm_order')
       .setLabel('Konfirmasi')
@@ -505,10 +495,8 @@ function buildWelcomeActionRow({ formSubmitted = false, orderConfirmed = false }
       .setCustomId('donation_close')
       .setLabel('Cancel')
       .setStyle(ButtonStyle.Danger)
-      .setEmoji('🔒')
+      .setEmoji('🔒'),
   );
-
-  return new ActionRowBuilder().addComponents(buttons);
 }
 
 function buildPaymentSelectionRow(welcomeMessageId = '') {
@@ -533,12 +521,7 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
 }
 
 function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = false } = {}) {
-  const buttons = [
-    new ButtonBuilder()
-      .setCustomId('donation_confirm_order')
-      .setLabel('Confirm Donation')
-      .setStyle(ButtonStyle.Success),
-  ];
+  const buttons = [];
 
   if (showCheckPayment) {
     buttons.push(
@@ -547,20 +530,23 @@ function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = fal
         .setLabel('Cek Pembayaran')
         .setStyle(ButtonStyle.Primary),
     );
+  } else {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId('donation_confirm_order')
+        .setLabel('Confirm Donation')
+        .setStyle(ButtonStyle.Success),
+    );
   }
 
   buttons.push(
-    new ButtonBuilder()
-      .setCustomId(`donation_open_form:${welcomeMessageId}`)
-      .setLabel('Edit Formulir')
-      .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`donation_cancel_invoice:${welcomeMessageId}`)
       .setLabel('Cancel Invoice')
       .setStyle(ButtonStyle.Danger),
   );
 
-  return new ActionRowBuilder().addComponents(buttons.slice(0, 5));
+  return new ActionRowBuilder().addComponents(buttons);
 }
 
 function buildStaffProcessRow({ claimed = false, completed = false } = {}) {
@@ -1245,7 +1231,7 @@ const donationOrderCompleteHandler = {
         const completedEmbed = applyServerBranding(
           createEmbed({
             title: 'Donasi Selesai Dikirim',
-            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Selesai** oleh ${interaction.user}. Tiket ditutup otomatis.`,
+            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Selesai** oleh ${interaction.user}. Tiket akan dihapus otomatis dalam 3 detik.`,
             color: '#57F287',
             fields: oldEmbed.fields,
           }),
@@ -1274,12 +1260,20 @@ const donationOrderCompleteHandler = {
       await interaction.editReply({
         embeds: [
           applyServerBranding(
-            successEmbed('Donasi Selesai & Ditutup', 'Tiket ditutup otomatis, DM penutupan & rating terkirim, dan tombol **View Transcript** telah dikirim ke user.'),
+            successEmbed('Donasi Selesai & Ditutup', 'Tiket selesai diproses, DM transkrip terkirim, dan channel akan dihapus otomatis dalam **3 detik**.'),
             interaction.guild,
             '#57F287'
           ),
         ],
       });
+
+      setTimeout(async () => {
+        try {
+          await deleteDonationTicket(interaction.channel, interaction.member);
+        } catch {
+          await interaction.channel?.delete('Donation order completed').catch(() => {});
+        }
+      }, 3000);
     } catch (error) {
       logger.error('Error completing donation order:', error);
       await replyUserError(interaction, {
@@ -1451,7 +1445,7 @@ const donationConfirmOrderHandler = {
         return;
       }
 
-      // Tahap 2: User klik "Confirm Donation" pada embed invoice pembayaran
+      // Tahap 2: User klik "Confirm Donation" pada embed invoice pembayaran (khusus PayPal)
       const oldEmbed = clickedEmbed;
       const paymentField = oldEmbed?.fields?.find(
         (f) => f.name === 'Metode pembayaran' || f.name === 'Payment Method'
@@ -1460,6 +1454,14 @@ const donationConfirmOrderHandler = {
       if (!paymentField || paymentField.value === 'Not selected yet') {
         await interaction.reply({
           content: 'Please select **QRIS** or **PayPal** first before pressing **Confirm Donation**.',
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      if (paymentField.value.toUpperCase().includes('QRIS')) {
+        await interaction.reply({
+          content: 'Pembayaran QRIS diverifikasi otomatis. Silakan klik **Cek Pembayaran** setelah melakukan scan & transfer.',
           flags: MessageFlags.Ephemeral,
         });
         return;
