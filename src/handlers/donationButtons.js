@@ -457,12 +457,16 @@ function buildWelcomeActionRow({ formSubmitted = false } = {}) {
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('donation_open_form')
-      .setLabel(formSubmitted ? 'Form Submitted' : 'Fill Donation Form')
-      .setStyle(ButtonStyle.Primary)
-      .setDisabled(formSubmitted),
+      .setLabel(formSubmitted ? 'Edit Formulir' : 'Fill Donation Form')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId('donation_confirm_order')
+      .setLabel('Konfirmasi')
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(!formSubmitted),
     new ButtonBuilder()
       .setCustomId('donation_close')
-      .setLabel('Close')
+      .setLabel('Cancel')
       .setStyle(ButtonStyle.Danger)
       .setEmoji('🔒'),
   );
@@ -776,16 +780,29 @@ const donationFormModalHandler = {
       if (welcomeMessageId && interaction.channel) {
         const welcomeMsg = await interaction.channel.messages.fetch(welcomeMessageId).catch(() => null);
         if (welcomeMsg) {
-          await welcomeMsg.delete().catch(() => {});
+          await welcomeMsg.edit({
+            components: [buildWelcomeActionRow({ formSubmitted: true })],
+          }).catch(() => {});
         }
       }
 
       await setChannelStatusLight(interaction.channel, 'unpaid');
 
-      const cardEmbed = applyServerBranding(createEmbed({
-        title: 'Order Form Received',
-        description: `Hello ${interaction.user}\nPlease click **QRIS** or **PayPal** below to choose your payment method, then press **Confirm Donation**.`,
-        color: '#57F287',
+      const orderSummaryEmbed = applyServerBranding(createEmbed({
+        title: '📋 Formulir pesanan diterima',
+        description: [
+          `**Pembeli**`,
+          `${interaction.user}`,
+          `**In-Game Name / ID**`,
+          `${ign}`,
+          `**Paket / Nominal**`,
+          `${packageAmount}`,
+          `**Catatan**`,
+          `${notes}`,
+          '',
+          `Pilih metode pembayaran (**QRIS** / **PayPal**) atau klik tombol **Konfirmasi**.`,
+        ].join('\n'),
+        color: '#FEE75C',
         fields: [
           { name: 'In-Game Name / ID', value: ign, inline: true },
           { name: 'Package / Total', value: packageAmount, inline: true },
@@ -793,10 +810,10 @@ const donationFormModalHandler = {
           { name: 'Notes', value: notes, inline: false },
           { name: 'Status', value: 'Waiting for Payment Method Selection', inline: false },
         ],
-      }), interaction.guild, '#57F287');
+      }), interaction.guild, '#FEE75C');
 
       await interaction.channel.send({
-        embeds: [cardEmbed],
+        embeds: [orderSummaryEmbed],
         components: [buildPaymentSelectionRow(welcomeMessageId)],
       });
     } catch (error) {
@@ -1281,12 +1298,29 @@ const donationConfirmOrderHandler = {
       if (!(await ensureGuildContext(interaction))) return;
 
       const config = await getGuildConfig(client, interaction.guildId);
-      const oldEmbed = interaction.message.embeds[0];
-      const paymentField = oldEmbed?.fields?.find((f) => f.name === 'Metode pembayaran' || f.name === 'Payment Method');
+      let targetMessage = interaction.message;
+      let oldEmbed = targetMessage?.embeds?.[0];
+      let paymentField = oldEmbed?.fields?.find(
+        (f) => f.name === 'Metode pembayaran' || f.name === 'Payment Method'
+      );
+
+      if (!paymentField && interaction.channel?.messages?.fetch) {
+        const recentMessages = await interaction.channel.messages.fetch({ limit: 15 }).catch(() => null);
+        const orderMsg = recentMessages?.find((m) =>
+          m.embeds?.[0]?.fields?.some((f) => f.name === 'Metode pembayaran' || f.name === 'Payment Method')
+        );
+        if (orderMsg) {
+          targetMessage = orderMsg;
+          oldEmbed = orderMsg.embeds[0];
+          paymentField = oldEmbed.fields.find(
+            (f) => f.name === 'Metode pembayaran' || f.name === 'Payment Method'
+          );
+        }
+      }
 
       if (!paymentField || paymentField.value === 'Not selected yet') {
         await interaction.reply({
-          content: 'Please select **QRIS** or **PayPal** first before pressing **Confirm Donation**.',
+          content: 'Please select **QRIS** or **PayPal** first before pressing **Konfirmasi**.',
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -1306,12 +1340,18 @@ const donationConfirmOrderHandler = {
 
       await setChannelStatusLight(interaction.channel, 'paid');
 
-      if (oldEmbed) {
-        const updatedFields = oldEmbed.fields.map((f) =>
-          f.name === 'Pembayaran'
-            ? { name: 'Pembayaran', value: `${paymentField.value} - CONFIRMED (Waiting for Staff Processing)`, inline: false }
-            : f
-        );
+      if (oldEmbed && targetMessage) {
+        const hasPembayaranField = oldEmbed.fields.some((f) => f.name === 'Pembayaran');
+        const updatedFields = hasPembayaranField
+          ? oldEmbed.fields.map((f) =>
+              f.name === 'Pembayaran'
+                ? { name: 'Pembayaran', value: `${paymentField.value} - CONFIRMED (Waiting for Staff Processing)`, inline: false }
+                : f
+            )
+          : [
+              ...oldEmbed.fields,
+              { name: 'Pembayaran', value: `${paymentField.value} - CONFIRMED (Waiting for Staff Processing)`, inline: false },
+            ];
 
         const confirmedEmbed = applyServerBranding(createEmbed({
           title: 'Konfirmasi pembayaran dikirim',
@@ -1320,10 +1360,18 @@ const donationConfirmOrderHandler = {
           fields: updatedFields,
         }), interaction.guild, '#57F287');
 
-        await interaction.update({
-          embeds: [confirmedEmbed],
-          components: [buildStaffProcessRow({ claimed: false, completed: false })],
-        });
+        if (targetMessage.id === interaction.message.id) {
+          await interaction.update({
+            embeds: [confirmedEmbed],
+            components: [buildStaffProcessRow({ claimed: false, completed: false })],
+          });
+        } else {
+          await interaction.deferUpdate();
+          await targetMessage.edit({
+            embeds: [confirmedEmbed],
+            components: [buildStaffProcessRow({ claimed: false, completed: false })],
+          });
+        }
       } else {
         await interaction.deferUpdate();
       }
