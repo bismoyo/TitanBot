@@ -15,7 +15,7 @@ export default {
   category: 'Utility',
   data: new SlashCommandBuilder()
     .setName('ask')
-    .setDescription('Tanya asisten AI server RF Online : Absolute Zero (balasan khusus untukmu)')
+    .setDescription('Tanya asisten AI server RF Online : Absolute Zero')
     .addStringOption((option) =>
       option
         .setName('pertanyaan')
@@ -85,7 +85,7 @@ export default {
         color: 0x3498db,
       })
         .setFooter({
-          text: `${guildName} • Hanya terlihat olehmu`,
+          text: guildName,
           iconURL: interaction.guild?.iconURL() || undefined,
         })
         .setTimestamp();
