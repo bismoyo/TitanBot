@@ -30,22 +30,18 @@ const TICKET_CATEGORY_INFO = {
   donation: {
     label: 'Donation',
     emoji: '💎',
-    footerPrefix: 'Donation Ticket ID',
   },
   bug: {
     label: 'Bug Reports',
     emoji: '🐛',
-    footerPrefix: 'Ticket ID',
   },
   cheat: {
     label: 'Cheat Reports',
     emoji: '🚨',
-    footerPrefix: 'Ticket ID',
   },
   support: {
     label: 'Support',
     emoji: '🎫',
-    footerPrefix: 'Ticket ID',
   },
 };
 
@@ -55,6 +51,20 @@ function resolveTicketCategoryInfo(channel, ticketData) {
   if (raw.includes('bug')) return TICKET_CATEGORY_INFO.bug;
   if (raw.includes('cheat')) return TICKET_CATEGORY_INFO.cheat;
   return TICKET_CATEGORY_INFO.support;
+}
+
+function applyGuildFooter(embed, guild) {
+  if (!embed) return embed;
+  const brandName = guild?.name || 'RF Online : Absolute Zero';
+  const brandIcon = guild?.iconURL?.() || undefined;
+
+  if (typeof embed.setFooter === 'function') {
+    embed.setFooter({ text: brandName, iconURL: brandIcon });
+  }
+  if (typeof embed.setTimestamp === 'function') {
+    embed.setTimestamp();
+  }
+  return embed;
 }
 
 async function captureTicketTextTranscript(channel, guild) {
@@ -265,7 +275,7 @@ export async function createTicket(guild, member, categoryId, reason = 'No reaso
 
     const priorityInfo = PRIORITY_MAP[priority] || PRIORITY_MAP.none;
 
-    const embed = createEmbed({
+    const embed = applyGuildFooter(createEmbed({
       title: `Ticket #${ticketNumber}`,
       description: `${member.toString()}, thanks for creating a ticket!\n\n**Reason:** ${reason}\n**Priority:** ${priorityInfo.emoji} ${priorityInfo.label}`,
       color: priorityInfo.color,
@@ -274,7 +284,7 @@ export async function createTicket(guild, member, categoryId, reason = 'No reaso
         { name: 'Claimed By', value: 'Not claimed', inline: true },
         { name: 'Created', value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true },
       ],
-    });
+    }), guild);
 
     const row = buildTicketControlRow();
 
@@ -369,7 +379,7 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
       try {
         const ticketCreator = await channel.client.users.fetch(ticketData.userId).catch(() => null);
         if (ticketCreator) {
-          const dmEmbed = createEmbed({
+          const dmEmbed = applyGuildFooter(createEmbed({
             title: `${categoryInfo.emoji} Your ${categoryInfo.label} Ticket Has Been Closed`,
             description: [
               `Your **${categoryInfo.label}** ticket (**${channel.name}**) has been closed.`,
@@ -382,8 +392,7 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
               'Thank you for using our support system! Click **View Transcript** below to view or download the conversation archive.',
             ].join('\n'),
             color: '#e74c3c',
-            footer: { text: `${categoryInfo.footerPrefix}: ${ticketData.id}` }
-          });
+          }), channel.guild);
 
           await ticketCreator.send({
             embeds: [dmEmbed],
@@ -391,12 +400,11 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
           });
 
           try {
-            const feedbackEmbed = createEmbed({
+            const feedbackEmbed = applyGuildFooter(createEmbed({
               title: `⭐ How was your ${categoryInfo.label.toLowerCase()} experience?`,
               description: `We'd love to know how we did with your **${categoryInfo.label}** ticket (**${channel.name}**).\nSelect a rating below — it only takes a second!`,
               color: '#F1C40F',
-              footer: { text: 'Your feedback helps us improve.' },
-            });
+            }), channel.guild);
 
             const base = `ticket_feedback:${channel.guild.id}:${channel.id}`;
             const starsRow = new ActionRowBuilder().addComponents(
@@ -466,13 +474,12 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
         statusField.value = '🔴 Closed';
       }
 
-      const updatedEmbed = createEmbed({
+      const updatedEmbed = applyGuildFooter(createEmbed({
         title: embed.title || 'Ticket',
         description: embed.description || 'Ticket discussion',
         color: '#e74c3c',
         fields: embed.fields || [],
-        footer: embed.footer
-      });
+      }), channel.guild);
 
       await ticketMessage.edit({
         embeds: [updatedEmbed],
@@ -480,12 +487,11 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
       });
     }
 
-    const closeEmbed = createEmbed({
+    const closeEmbed = applyGuildFooter(createEmbed({
       title: 'Ticket Closed',
       description: `This ticket has been closed by ${closer}.\n**Reason:** ${reason}\n\n**This ticket will automatically close in ${TICKET_AUTO_CLOSE_DELAY_SECONDS} seconds...**`,
       color: '#e74c3c',
-      footer: { text: `${categoryInfo.footerPrefix}: ${ticketData.id}` }
-    });
+    }), channel.guild);
 
     await channel.send({ embeds: [closeEmbed] });
 
@@ -582,19 +588,26 @@ export async function claimTicket(channel, claimer) {
         claimedField.value = claimer.toString();
       }
 
+      const updatedTicketEmbed = applyGuildFooter(createEmbed({
+        title: embed.title || 'Ticket',
+        description: embed.description || 'Ticket discussion',
+        color: embed.color || '#2ecc71',
+        fields: embed.fields || [],
+      }), channel.guild);
+
       const row = buildTicketControlRow({ claimedBy: claimer.id });
 
       await ticketMessage.edit({
-        embeds: [embed],
+        embeds: [updatedTicketEmbed],
         components: [row]
       });
     }
 
-    const claimEmbed = createEmbed({
+    const claimEmbed = applyGuildFooter(createEmbed({
       title: 'Ticket Claimed',
       description: `🎉 ${claimer} has claimed this ticket!`,
       color: '#2ecc71'
-    });
+    }), channel.guild);
 
     const unclaimRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
@@ -708,19 +721,26 @@ export async function reopenTicket(channel, reopener) {
         statusField.value = '🟢 Open';
       }
 
+      const updatedEmbed = applyGuildFooter(createEmbed({
+        title: embed.title || 'Ticket',
+        description: embed.description || 'Ticket discussion',
+        color: '#2ecc71',
+        fields: embed.fields || [],
+      }), channel.guild);
+
       const row = buildTicketControlRow({ claimedBy: ticketData.claimedBy });
 
       await ticketMessage.edit({
-        embeds: [embed],
+        embeds: [updatedEmbed],
         components: [row]
       });
     }
 
-    const reopenEmbed = createEmbed({
+    const reopenEmbed = applyGuildFooter(createEmbed({
       title: 'Ticket Reopened',
       description: `🔓 ${reopener} has reopened this ticket!`,
       color: '#2ecc71'
-    });
+    }), channel.guild);
 
     const closeStatusMessage = messages.find(m =>
       m.embeds.length > 0 &&
@@ -841,12 +861,11 @@ export async function deleteTicket(channel, deleter) {
   try {
     const ticketData = requireTicket(await getTicketData(channel.guild.id, channel.id), channel);
 
-    const deleteEmbed = createEmbed({
+    const deleteEmbed = applyGuildFooter(createEmbed({
       title: 'Ticket Deleted',
       description: `🗑️ This ticket will be permanently deleted in ${TICKET_DELETE_DELAY_SECONDS} seconds.`,
       color: '#e74c3c',
-      footer: { text: `Ticket ID: ${ticketData.id}` }
-    });
+    }), channel.guild);
 
     await channel.send({ embeds: [deleteEmbed] });
 
@@ -1029,10 +1048,17 @@ export async function unclaimTicket(channel, unclaimer) {
         claimedField.value = 'Not claimed';
       }
 
+      const updatedEmbed = applyGuildFooter(createEmbed({
+        title: embed.title || 'Ticket',
+        description: embed.description || 'Ticket discussion',
+        color: embed.color || '#2ecc71',
+        fields: embed.fields || [],
+      }), channel.guild);
+
       const row = buildTicketControlRow();
 
       await ticketMessage.edit({
-        embeds: [embed],
+        embeds: [updatedEmbed],
         components: [row]
       });
     }
@@ -1042,24 +1068,18 @@ export async function unclaimTicket(channel, unclaimer) {
       (m.embeds[0].title === 'Ticket Claimed' || m.embeds[0].title === 'Ticket Unclaimed')
     );
 
-    if (claimMessage) {
-      const unclaimEmbed = createEmbed({
-        title: 'Ticket Unclaimed',
-        description: `🔓 ${unclaimer} has unclaimed this ticket!`,
-        color: '#f39c12'
-      });
+    const unclaimEmbed = applyGuildFooter(createEmbed({
+      title: 'Ticket Unclaimed',
+      description: `🔓 ${unclaimer} has unclaimed this ticket!`,
+      color: '#f39c12'
+    }), channel.guild);
 
+    if (claimMessage) {
       await claimMessage.edit({
         embeds: [unclaimEmbed],
         components: []
       });
     } else {
-      const unclaimEmbed = createEmbed({
-        title: 'Ticket Unclaimed',
-        description: `🔓 ${unclaimer} has unclaimed this ticket!`,
-        color: '#f39c12'
-      });
-
       await channel.send({ embeds: [unclaimEmbed] });
     }
 
@@ -1134,22 +1154,21 @@ export async function updateTicketPriority(channel, priority, updater) {
     if (ticketMessage) {
       const embed = ticketMessage.embeds[0];
 
-      const updatedEmbed = createEmbed({
+      const updatedEmbed = applyGuildFooter(createEmbed({
         title: embed.title || 'Ticket',
         description: embed.description?.split('\n**Priority:**')[0] + `\n**Priority:** ${priorityInfo.emoji} ${priorityInfo.label}`,
         color: priorityInfo.color,
         fields: embed.fields || [],
-        footer: embed.footer
-      });
+      }), channel.guild);
 
       await ticketMessage.edit({ embeds: [updatedEmbed] });
     }
 
-    const updateEmbed = createEmbed({
+    const updateEmbed = applyGuildFooter(createEmbed({
       title: 'Priority Updated',
       description: `📊 Ticket priority updated to **${priorityInfo.emoji} ${priorityInfo.label}** by ${updater}`,
       color: priorityInfo.color
-    });
+    }), channel.guild);
 
     await channel.send({ embeds: [updateEmbed] });
 
