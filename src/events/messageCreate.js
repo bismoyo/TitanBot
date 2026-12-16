@@ -1,4 +1,4 @@
-import { Events } from 'discord.js';
+import { Events, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { getLevelingConfig, getUserLevelData } from '../services/leveling/leveling.js';
 import { addXp } from '../services/leveling/xpSystem.js';
@@ -19,7 +19,7 @@ import {
   recordCorrectCount,
 } from '../services/countingGameService.js';
 import { getTicketData } from '../utils/database.js';
-import { generateTicketFollowUpReply } from '../services/aiService.js';
+import { generateTicketFollowUpReply, containsForbiddenChatContent } from '../services/aiService.js';
 
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
 const MESSAGE_XP_RATE_LIMIT_WINDOW_MS = 10000;
@@ -37,6 +37,11 @@ export default {
         return;
       }
 
+      const deletedForbidden = await handleForbiddenWordFilter(message);
+      if (deletedForbidden) {
+        return;
+      }
+
       const prefixHandled = await handlePrefixCommand(message, client);
       if (!prefixHandled) {
         await handleTicketAiFollowUp(message);
@@ -48,6 +53,42 @@ export default {
     }
   }
 };
+
+async function handleForbiddenWordFilter(message) {
+  try {
+    if (!message.content || message.content.trim().length === 0) {
+      return false;
+    }
+
+    // Lewati admin/moderator server (ManageMessages) agar staf tetap bisa berdiskusi/menindak
+    if (message.member?.permissions?.has(PermissionFlagsBits.ManageMessages)) {
+      return false;
+    }
+
+    // Lewati di dalam tiket yang sedang open supaya bukti laporan cheat/RMT tidak terhapus
+    const ticketData = await getTicketData(message.guild.id, message.channel.id).catch(() => null);
+    if (ticketData && ticketData.status === 'open') {
+      return false;
+    }
+
+    const result = containsForbiddenChatContent(message.content);
+    if (!result.blocked) {
+      return false;
+    }
+
+    await message.delete().catch((err) => {
+      logger.warn(`Failed to delete forbidden message in #${message.channel.name}: ${err.message}`);
+    });
+
+    logger.warn(
+      `Deleted forbidden message from ${message.author.tag} (${message.author.id}) in #${message.channel.name} [matched: ${result.keyword}]`
+    );
+    return true;
+  } catch (error) {
+    logger.error('Error in handleForbiddenWordFilter:', error);
+    return false;
+  }
+}
 
 async function handleTicketAiFollowUp(message) {
   try {
