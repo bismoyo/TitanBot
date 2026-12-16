@@ -43,12 +43,12 @@ function buildTicketNotificationEmbed({ action, channel, actor, categoryInfo, ex
 
   const description = isClaim
     ? [
-        `Your **${categoryInfo.label}** ticket has been claimed by ${actor}.`,
+        `Your **${categoryInfo.label}** ticket has been **Claim by Staff** (${actor}).`,
         `**Channel:** ${channel}`,
         extraText ? `**Note:** ${extraText}` : null,
       ].filter(Boolean).join('\n')
     : [
-        `Your **${categoryInfo.label}** ticket (**#${channel?.name || 'ticket'}**) has been closed by ${actor}.`,
+        `Your **${categoryInfo.label}** ticket (**#${channel?.name || 'ticket'}**) has been **Close by Staff** (${actor}).`,
         extraText ? `**Reason:** ${extraText}` : null,
       ].filter(Boolean).join('\n');
 
