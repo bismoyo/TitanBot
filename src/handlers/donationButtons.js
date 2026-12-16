@@ -1192,6 +1192,8 @@ const donationOrderClaimHandler = {
 
         await interaction.message.edit({
           embeds: [updatedEmbed],
+          files: [],
+          attachments: [],
           components: [buildStaffProcessRow({ claimed: true, completed: false })],
         }).catch((err) => {
           logger.warn('Failed editing claim message:', { channelId: interaction.channelId, error: err.message });
