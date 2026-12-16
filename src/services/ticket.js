@@ -18,34 +18,34 @@ import { createError, ErrorTypes } from '../utils/errorHandler.js';
 import { ensureTypedServiceError, wrapServiceBoundary } from '../utils/serviceErrorBoundary.js';
 import { PRIORITY_MAP } from '../utils/helpers.js';
 
+const TICKET_AUTO_CLOSE_DELAY_MS = 3000;
+const TICKET_AUTO_CLOSE_DELAY_SECONDS = Math.floor(TICKET_AUTO_CLOSE_DELAY_MS / 1000);
 const TICKET_DELETE_DELAY_MS = 3000;
 const TICKET_DELETE_DELAY_SECONDS = Math.floor(TICKET_DELETE_DELAY_MS / 1000);
 const TICKET_SERVICE = 'ticketService';
+
+const savedTicketTranscripts = new Map();
 
 const TICKET_CATEGORY_INFO = {
   donation: {
     label: 'Donation',
     emoji: '💎',
     footerPrefix: 'Donation Ticket ID',
-    note: 'Verifikasi pembayaran & pengiriman item/benefit donasi.',
   },
   bug: {
     label: 'Bug Reports',
     emoji: '🐛',
     footerPrefix: 'Ticket ID',
-    note: 'Pengecekan reproduksi bug & langkah perbaikan sistem.',
   },
   cheat: {
     label: 'Cheat Reports',
     emoji: '🚨',
     footerPrefix: 'Ticket ID',
-    note: 'Investigasi laporan pelanggaran & bukti terkait.',
   },
   support: {
     label: 'Support',
     emoji: '🎫',
     footerPrefix: 'Ticket ID',
-    note: 'Penanganan kendala umum oleh tim staf.',
   },
 };
 
@@ -55,6 +55,70 @@ function resolveTicketCategoryInfo(channel, ticketData) {
   if (raw.includes('bug')) return TICKET_CATEGORY_INFO.bug;
   if (raw.includes('cheat')) return TICKET_CATEGORY_INFO.cheat;
   return TICKET_CATEGORY_INFO.support;
+}
+
+async function captureTicketTextTranscript(channel, guild) {
+  if (!channel?.messages?.fetch) return null;
+
+  const fetched = await channel.messages.fetch({ limit: 100 }).catch(() => null);
+  if (!fetched) return null;
+
+  const messages = [...fetched.values()].reverse();
+  const lines = [
+    '====================================================',
+    'TICKET TRANSCRIPT',
+    `Server  : ${guild?.name || 'RF Online : Absolute Zero'}`,
+    `Channel : #${channel.name} (${channel.id})`,
+    `Exported: ${new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })} WIB`,
+    '====================================================',
+    '',
+  ];
+
+  for (const msg of messages) {
+    const time = msg.createdAt.toLocaleString('en-US', { timeZone: 'Asia/Jakarta' });
+    const author = `${msg.author?.tag || 'Unknown'} (${msg.author?.id || '-'})`;
+    lines.push(`[${time}] ${author}:`);
+    if (msg.content) {
+      lines.push(`  ${msg.content}`);
+    }
+    for (const emb of msg.embeds || []) {
+      if (emb.title) lines.push(`  [Embed Title] ${emb.title}`);
+      if (emb.description) lines.push(`  [Embed Desc] ${emb.description.replace(/\n/g, ' | ')}`);
+      for (const f of emb.fields || []) {
+        lines.push(`    - ${f.name}: ${f.value.replace(/\n/g, ' ')}`);
+      }
+    }
+    for (const att of msg.attachments?.values() || []) {
+      lines.push(`  [Attachment] ${att.name}: ${att.url}`);
+    }
+    lines.push('');
+  }
+
+  const content = lines.join('\n');
+  const fileName = `transcript-${channel.name.replace(/[^\w-]+/g, '_') || channel.id}.txt`;
+
+  savedTicketTranscripts.set(String(channel.id), {
+    fileName,
+    content,
+    channelName: channel.name,
+    createdAt: Date.now(),
+  });
+
+  return { fileName, content };
+}
+
+function buildTicketTranscriptButtonRow(channelId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`ticket_view_transcript:${channelId}`)
+      .setLabel('View Transcript')
+      .setEmoji('📄')
+      .setStyle(ButtonStyle.Secondary)
+  );
+}
+
+export function getSavedTicketTranscript(channelId) {
+  return savedTicketTranscripts.get(String(channelId || '')) || null;
 }
 
 function ticketUserError(message, userMessage, type = ErrorTypes.VALIDATION, context = {}) {
@@ -298,23 +362,38 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
       }
     }
 
+    const transcriptData = await captureTicketTextTranscript(channel, channel.guild).catch(() => null);
+    const transcriptRow = buildTicketTranscriptButtonRow(channel.id);
+
     if (dmOnClose) {
       try {
         const ticketCreator = await channel.client.users.fetch(ticketData.userId).catch(() => null);
         if (ticketCreator) {
           const dmEmbed = createEmbed({
-            title: `${categoryInfo.emoji} ${categoryInfo.label} Ticket Closed`,
-            description: `Your **${categoryInfo.label}** ticket (**${channel.name}**) has been closed.\n\n**Category:** ${categoryInfo.emoji} ${categoryInfo.label}\n**Keterangan:** ${categoryInfo.note}\n**Reason:** ${reason}\n**Closed by:** ${closer.tag}\n**Closed at:** <t:${Math.floor(Date.now() / 1000)}:F>\n\nThank you for using our support system! If you have any further questions, feel free to create a new ticket.`,
+            title: `${categoryInfo.emoji} Your ${categoryInfo.label} Ticket Has Been Closed`,
+            description: [
+              `Your **${categoryInfo.label}** ticket (**${channel.name}**) has been closed.`,
+              '',
+              `**Category:** ${categoryInfo.emoji} ${categoryInfo.label}`,
+              `**Reason:** ${reason}`,
+              `**Closed by:** ${closer.tag}`,
+              `**Closed at:** <t:${Math.floor(Date.now() / 1000)}:F>`,
+              '',
+              'Thank you for using our support system! Click **View Transcript** below to view or download the conversation archive.',
+            ].join('\n'),
             color: '#e74c3c',
             footer: { text: `${categoryInfo.footerPrefix}: ${ticketData.id}` }
           });
 
-          await ticketCreator.send({ embeds: [dmEmbed] });
+          await ticketCreator.send({
+            embeds: [dmEmbed],
+            ...(transcriptData ? { components: [transcriptRow] } : {}),
+          });
 
           try {
             const feedbackEmbed = createEmbed({
-              title: `⭐ ${categoryInfo.label} Support Feedback`,
-              description: `We'd love to know how we did with your **${categoryInfo.label}** ticket (**${channel.name}**).\n**Keterangan:** ${categoryInfo.note}\nSelect a rating below — it only takes a second!`,
+              title: `⭐ How was your ${categoryInfo.label} support experience?`,
+              description: `We'd love to know how we did with your **${categoryInfo.label}** ticket (**${channel.name}**).\nSelect a rating below — it only takes a second!`,
               color: '#F1C40F',
               footer: { text: 'Your feedback helps us improve.' },
             });
@@ -403,25 +482,12 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
 
     const closeEmbed = createEmbed({
       title: 'Ticket Closed',
-      description: `This ticket has been closed by ${closer}.\n**Reason:** ${reason}`,
+      description: `This ticket has been closed by ${closer}.\n**Reason:** ${reason}\n\n**This ticket will automatically close in ${TICKET_AUTO_CLOSE_DELAY_SECONDS} seconds...**`,
       color: '#e74c3c',
       footer: { text: `${categoryInfo.footerPrefix}: ${ticketData.id}` }
     });
 
-    const controlRow = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId('ticket_reopen')
-        .setLabel('Reopen Ticket')
-        .setStyle(ButtonStyle.Success)
-        .setEmoji('🔓'),
-      new ButtonBuilder()
-        .setCustomId('ticket_delete')
-        .setLabel('Delete Ticket')
-        .setStyle(ButtonStyle.Danger)
-        .setEmoji('🗑️')
-    );
-
-    await channel.send({ embeds: [closeEmbed], components: [controlRow] });
+    await channel.send({ embeds: [closeEmbed] });
 
     await logTicketEvent({
       client: channel.client,
@@ -436,10 +502,46 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
         metadata: {
           dmSent: dmOnClose,
           closedAt: ticketData.closedAt,
-          movedToClosedCategory
+          movedToClosedCategory,
+          autoCloseSeconds: TICKET_AUTO_CLOSE_DELAY_SECONDS,
         }
       }
     });
+
+    setTimeout(async () => {
+      try {
+        const attachment = await generateTranscript(channel).catch(() => null);
+        if (attachment && config.ticketTranscriptChannelId) {
+          const transcriptChannel = await channel.client.channels.fetch(config.ticketTranscriptChannelId).catch(() => null);
+          if (transcriptChannel?.isSendable?.()) {
+            const transcriptEmbed = buildStandardLogEmbed({
+              color: 0x3498db,
+              title: 'Ticket Transcript',
+              description: [
+                formatLogLine('Ticket', `#${ticketData.id}`),
+                formatLogLine('Channel', `#${channel.name}`),
+                formatLogLine('Generated', `<t:${Math.floor(Date.now() / 1000)}:F>`),
+              ].join('\n'),
+              footer: closer?.username
+                ? { text: `Closed by ${closer.username}`, iconURL: closer.displayAvatarURL?.() }
+                : undefined,
+              timestamp: true,
+            });
+
+            await transcriptChannel.send({
+              embeds: [transcriptEmbed],
+              files: [attachment]
+            }).catch(() => {});
+          }
+        }
+
+        await channel.delete('Ticket automatically closed after closing notice').catch((err) => {
+          logger.error('Failed to auto-delete closed ticket channel:', { channelId: channel.id, error: err.message });
+        });
+      } catch (autoCloseErr) {
+        logger.error('Error during ticket auto-close:', { channelId: channel.id, error: autoCloseErr.message });
+      }
+    }, TICKET_AUTO_CLOSE_DELAY_MS);
 
     return ticketData;
 
