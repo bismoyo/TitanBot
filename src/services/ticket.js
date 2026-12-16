@@ -579,7 +579,7 @@ export async function claimTicket(channel, claimer) {
       const claimedField = embed.fields?.find(f => f.name === 'Claimed By');
 
       if (claimedField) {
-        claimedField.value = claimer.toString();
+        claimedField.value = `Claimed by Staff (${claimer})`;
       }
 
       const row = buildTicketControlRow({ claimedBy: claimer.id });
