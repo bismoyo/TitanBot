@@ -144,17 +144,7 @@ async function handleDedicatedFaqChannelAi(message, client) {
     const validation = validateAiQuestion(message.author.id, cleanQuestion);
     if (!validation.allowed) {
       logger.warn(`FAQ AI blocked message from ${message.author.tag} (${message.author.id}) in #${message.channel.name}: ${validation.reason}`);
-      if (validation.userMessage) {
-        const warnMsg = await message.reply({
-          content: validation.userMessage,
-          allowedMentions: { repliedUser: false },
-        }).catch(() => null);
-        if (warnMsg) {
-          setTimeout(() => {
-            warnMsg.delete().catch(() => {});
-          }, 10000);
-        }
-      }
+      await message.delete().catch(() => {});
       return true;
     }
 
