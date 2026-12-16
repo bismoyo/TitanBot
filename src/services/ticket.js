@@ -26,21 +26,25 @@ const TICKET_CATEGORY_INFO = {
   donation: {
     label: 'Donation',
     emoji: '💎',
+    footerPrefix: 'Donation Ticket ID',
     note: 'Verifikasi pembayaran & pengiriman item/benefit donasi.',
   },
   bug: {
     label: 'Bug Reports',
     emoji: '🐛',
+    footerPrefix: 'Ticket ID',
     note: 'Pengecekan reproduksi bug & langkah perbaikan sistem.',
   },
   cheat: {
     label: 'Cheat Reports',
     emoji: '🚨',
+    footerPrefix: 'Ticket ID',
     note: 'Investigasi laporan pelanggaran & bukti terkait.',
   },
   support: {
     label: 'Support',
     emoji: '🎫',
+    footerPrefix: 'Ticket ID',
     note: 'Penanganan kendala umum oleh tim staf.',
   },
 };
@@ -302,7 +306,7 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
             title: `${categoryInfo.emoji} ${categoryInfo.label} Ticket Closed`,
             description: `Your **${categoryInfo.label}** ticket (**${channel.name}**) has been closed.\n\n**Category:** ${categoryInfo.emoji} ${categoryInfo.label}\n**Keterangan:** ${categoryInfo.note}\n**Reason:** ${reason}\n**Closed by:** ${closer.tag}\n**Closed at:** <t:${Math.floor(Date.now() / 1000)}:F>\n\nThank you for using our support system! If you have any further questions, feel free to create a new ticket.`,
             color: '#e74c3c',
-            footer: { text: `Ticket ID: ${ticketData.id} • ${categoryInfo.label}` }
+            footer: { text: `${categoryInfo.footerPrefix}: ${ticketData.id}` }
           });
 
           await ticketCreator.send({ embeds: [dmEmbed] });
@@ -312,7 +316,7 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
               title: `⭐ ${categoryInfo.label} Support Feedback`,
               description: `We'd love to know how we did with your **${categoryInfo.label}** ticket (**${channel.name}**).\n**Keterangan:** ${categoryInfo.note}\nSelect a rating below — it only takes a second!`,
               color: '#F1C40F',
-              footer: { text: `Your feedback helps us improve ${categoryInfo.label}.` },
+              footer: { text: 'Your feedback helps us improve.' },
             });
 
             const base = `ticket_feedback:${channel.guild.id}:${channel.id}`;
@@ -401,7 +405,7 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
       title: 'Ticket Closed',
       description: `This ticket has been closed by ${closer}.\n**Reason:** ${reason}`,
       color: '#e74c3c',
-      footer: { text: `Ticket ID: ${ticketData.id}` }
+      footer: { text: `${categoryInfo.footerPrefix}: ${ticketData.id}` }
     });
 
     const controlRow = new ActionRowBuilder().addComponents(
