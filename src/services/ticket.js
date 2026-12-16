@@ -57,11 +57,6 @@ function buildTicketControlRow({ claimedBy = null } = {}) {
       .setEmoji('🙋')
       .setDisabled(!!claimedBy),
     new ButtonBuilder()
-      .setCustomId('ticket_pin')
-      .setLabel('Pin')
-      .setStyle(ButtonStyle.Secondary)
-      .setEmoji('📌'),
-    new ButtonBuilder()
       .setCustomId('ticket_close')
       .setLabel('Close')
       .setStyle(ButtonStyle.Danger)
