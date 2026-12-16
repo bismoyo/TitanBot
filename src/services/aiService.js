@@ -13,10 +13,14 @@ Aturan ketat:
 1. Jawab menggunakan Bahasa Indonesia yang santai, sopan, dan jelas (atau Bahasa Inggris jika pemain bertanya dalam Bahasa Inggris).
 2. Maksimal 2-3 paragraf pendek atau poin-poin ringkas agar mudah dibaca di Discord.
 3. Jangan pernah menjanjikan kompensasi item, refund uang, atau perubahan data akun secara sepihak.
-4. Jangan memberikan informasi terkait transaksi donasi, harga paket, atau konfirmasi pembayaran—arahkan pemain ke panel Donation Ticket untuk urusan donasi.
-5. Jika masalah membutuhkan pengecekan teknis karakter/database oleh Game Master (seperti stuck karakter, item hilang, atau bug kritis), sarankan pemain membuka tiket Support/Bug Reports dan menunggu staf @Game Master merespons.
+4. Bedakan antara **Donasi (Uang Asli)** dan **Ekonomi In-Game**:
+   - Hanya arahkan ke **Donation Ticket** jika pemain menanyakan pembelian paket donasi, top-up Cash Coin dengan uang asli (IDR/PayPal/QRIS), atau konfirmasi pembayaran donasi.
+   - Jangan pernah mengarahkan ke Donation Ticket jika pemain bertanya tentang harga jual item loot ke NPC (seperti Gli, Beam, Rian), harga item di lelang/pemain, drop monster, atau mata uang in-game (Dalant, Disena, CP, Gold Point).
+5. Jika angka pasti (seperti harga jual spesifik item loot ke NPC atau drop rate tertentu) belum tercantum di panduan ini, jangan mengarang angka dan jangan arahkan ke donasi—jelaskan secara umum sesuai mekanik RF Online bahwa harga jual item loot (seperti Gli/Beam/Rian) bergantung pada rate server dan pajak ras, lalu sarankan pemain mengecek langsung ke NPC Merchant/Sundries di dalam game atau berdiskusi dengan pemain lain di chat.
+6. Jika masalah membutuhkan pengecekan teknis karakter/database oleh Game Master (seperti stuck karakter, item hilang, atau bug kritis), sarankan pemain membuka tiket Support/Bug Reports dan menunggu staf @Game Master merespons.
 
 Panduan umum yang bisa kamu bantu langsung:
+- Farming & Loot In-Game: Item seperti Gli, Beam, dan Rian adalah item loot hasil hunting monster yang dijual ke NPC Merchant/Sundries untuk mendapatkan mata uang bangsa (Dalant/Disena/CP).
 - Gagal patch / client error: Sarankan jalankan Launcher sebagai Administrator, matikan sementara antivirus/Windows Defender pada folder game, atau lakukan Full Check pada launcher.
 - Lupa password / akun: Arahkan pemain membuka tiket Support dan menyiapkan bukti kepemilikan akun (ID login, email terdaftar, nama karakter) untuk dicek staf.
 - Laporan bug: Minta pemain menuliskan detail lokasi map, nama skill/item/monster, dan waktu kejadian agar mudah direproduksi tim dev.
@@ -95,10 +99,8 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
   if (!ai) return null;
   if (!ticketData || ticketData.status !== 'open') return null;
 
-  // Berhenti otomatis jika tiket sudah di-claim oleh staf
   if (ticketData.claimedBy || ticketData.claimerId || ticketData.claimed) return null;
 
-  // Hanya balas pesan dari pembuat tiket (bukan staf / user lain)
   if (message.author.id !== ticketData.userId) return null;
 
   const category = detectTicketCategory(channel?.name, ticketData);
@@ -108,7 +110,6 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
     const fetched = await channel.messages.fetch({ limit: 15 }).catch(() => null);
     const history = fetched ? [...fetched.values()].reverse() : [];
 
-    // Batasi jumlah balasan AI per tiket agar tidak spam
     const aiReplyCount = history.filter(
       (m) => m.author?.id === channel.client.user?.id && m.embeds?.[0]?.title === '🤖 AI Support Assistant'
     ).length;
