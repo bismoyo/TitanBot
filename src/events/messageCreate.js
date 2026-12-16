@@ -28,7 +28,8 @@ import {
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
 const MESSAGE_XP_RATE_LIMIT_WINDOW_MS = 10000;
 const FAQ_AI_RATE_LIMIT_ATTEMPTS = 1;
-const FAQ_AI_RATE_LIMIT_WINDOW_MS = 15000; // Cooldown 15 detik per user khusus di channel FAQ
+const FAQ_AI_RATE_LIMIT_WINDOW_MS = 60000; // Cooldown 60 detik per user di channel FAQ
+const FAQ_AI_AUTO_DELETE_MS = 60000; // Auto-delete 60 detik di channel FAQ
 
 export default {
   name: Events.MessageCreate,
@@ -36,7 +37,7 @@ export default {
     try {
       if (message.author.bot || !message.guild) return;
 
-      logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
+      logger.debug(`Message received from ${message.author.tag}:${message.content}`);
 
       const countingProcessed = await handleCountingGame(message, client);
       if (countingProcessed) {
@@ -100,38 +101,7 @@ async function handleTicketAiFollowUp(message) {
       embeds: [aiEmbed],
       allowedMentions: { repliedUser: false },
     }).catch((err) => {
-      logger.error(`Failed to send ticket AI reply in #${message.channel.name}: ${err.message}`);
-    });
-
-    return true;
-  } catch (error) {
-    logger.error('Error handling ticket AI follow-up:', error);
-    return false;
-  }
-}
-
-async function handleDedicatedFaqChannelAi(message, client) {
-  try {
-    const aiChannelIds = getConfiguredAiChannelIds();
-    // Hanya aktif jika channel terdaftar secara eksplisit di AI_CHAT_CHANNEL_IDS (world/global chat diabaikan)
-    if (!aiChannelIds.has(message.channel.id)) {
-      return false;
-    }
-
-    if (!message.content || message.content.trim().length === 0) {
-      return false;
-    }
-
-    // Jangan pernah merespons di dalam channel donation ticket
-    const donationTicket = await getDonationTicketData(message.guild.id, message.channel.id).catch(() => null);
-    if (donationTicket) {
-      return false;
-    }
-
-    const botId = client.user?.id;
-    let cleanQuestion = message.content;
-    if (botId) {
-      cleanQuestion = cleanQuestion.replace(new RegExp(`<@!?${botId}>`, 'g'), '');
+      logger.error(`Failed to send ticket AI reply in #${message.channel.name}: ${err.message}`); });  return true; } catch (error) { logger.error('Error handling ticket AI follow-up:', error); return false; } }  async function handleDedicatedFaqChannelAi(message, client) { try { const aiChannelIds = getConfiguredAiChannelIds(); // Hanya aktif jika channel terdaftar secara eksplisit di AI_CHAT_CHANNEL_IDS (world/global chat diabaikan) if (!aiChannelIds.has(message.channel.id)) { return false; }  if (!message.content \vert{}\vert{} message.content.trim().length === 0) { return false; }  // Jangan pernah merespons di dalam channel donation ticket const donationTicket = await getDonationTicketData(message.guild.id, message.channel.id).catch(() => null); if (donationTicket) { return false; }  const botId = client.user?.id; let cleanQuestion = message.content; if (botId) { cleanQuestion = cleanQuestion.replace(new RegExp(`<@!?${botId}>`, 'g'), '');
     }
     cleanQuestion = cleanQuestion.trim();
 
@@ -157,9 +127,10 @@ async function handleDedicatedFaqChannelAi(message, client) {
       return false;
     }
 
+    const deleteAtSeconds = Math.floor((Date.now() + FAQ_AI_AUTO_DELETE_MS) / 1000);
     const aiEmbed = createEmbed({
       title: '🤖 AI FAQ & Server Assistant',
-      description: aiReply,
+      description: `${aiReply}\n\n⏳ *Pesan ini akan ditutup otomatis <t:${deleteAtSeconds}:R>.*`,
       color: 0x3498db,
     })
       .setFooter({
@@ -168,12 +139,19 @@ async function handleDedicatedFaqChannelAi(message, client) {
       })
       .setTimestamp();
 
-    await message.reply({
+    const sentReply = await message.reply({
       embeds: [aiEmbed],
       allowedMentions: { repliedUser: false },
     }).catch((err) => {
-      logger.error(`Failed to send FAQ AI reply in #${message.channel.name}: ${err.message}`);
+      logger.error(`Failed to send FAQ AI reply in #${message.channel.name}:${err.message}`);
+      return null;
     });
+
+    if (sentReply) {
+      setTimeout(() => {
+        sentReply.delete().catch(() => {});
+      }, FAQ_AI_AUTO_DELETE_MS);
+    }
 
     return true;
   } catch (error) {
@@ -200,7 +178,7 @@ async function handlePrefixCommand(message, client) {
       args = [musicPrefixShortcut, ...args];
     }
 
-    logger.info(`Prefix command detected: ${commandName}, args: ${args.join(', ')}`);
+    logger.info(`Prefix command detected: ${commandName}, args:${args.join(', ')}`);
 
     const resolvedCommandName = resolveCommandAlias(commandName);
     logger.info(`Resolved command name: ${resolvedCommandName}`);
@@ -276,7 +254,7 @@ async function handlePrefixCommand(message, client) {
       return true;
     }
 
-    logger.info(`Executing prefix command: ${prefix}${commandName} (resolved to ${resolvedCommandName}) by ${message.author.tag}`);
+    logger.info(`Executing prefix command: ${prefix}${commandName} (resolved to ${resolvedCommandName}) by${message.author.tag}`);
     
     await executePrefixCommand(command, message, args, client, prefix, guildConfig);
     return true;
@@ -306,92 +284,4 @@ async function handleCountingGame(message, client) {
         currentStreak: 0,
       });
 
-      const failureMessage = await message.channel.send(`❌ Count broken by <@${message.author.id}>. The sequence has been reset to **1**.`);
-      setTimeout(() => {
-        failureMessage.delete().catch(() => {});
-      }, 10000);
-
-      return true;
-    }
-
-    await recordCorrectCount(client, message.guild.id, message.author.id);
-    return true;
-  } catch (error) {
-    logger.error('Error handling counting game:', error);
-    return false;
-  }
-}
-
-async function handleLeveling(message, client) {
-  try {
-    const rateLimitKey = `xp-event:${message.guild.id}:${message.author.id}`;
-    const canProcess = await checkRateLimit(rateLimitKey, MESSAGE_XP_RATE_LIMIT_ATTEMPTS, MESSAGE_XP_RATE_LIMIT_WINDOW_MS);
-    if (!canProcess) {
-      return;
-    }
-
-    const levelingConfig = await getLevelingConfig(client, message.guild.id);
-
-    if (!levelingConfig?.enabled) {
-      return;
-    }
-
-    if (levelingConfig.ignoredChannels?.includes(message.channel.id)) {
-      return;
-    }
-
-    const member =
-      message.member ||
-      (await message.guild.members.fetch(message.author.id).catch(() => null));
-    if (!member) {
-      return;
-    }
-
-    if (levelingConfig.ignoredRoles?.length > 0) {
-      if (member.roles.cache.some(role => levelingConfig.ignoredRoles.includes(role.id))) {
-        return;
-      }
-    }
-
-    if (levelingConfig.blacklistedUsers?.includes(message.author.id)) {
-      return;
-    }
-
-    if (!message.content || message.content.trim().length === 0) {
-      return;
-    }
-
-    const userData = await getUserLevelData(client, message.guild.id, message.author.id);
-
-    const cooldownSeconds = levelingConfig.xpCooldown ?? 60;
-    const now = Date.now();
-    const timeSinceLastMessage = now - (userData.lastMessage || 0);
-
-    if (timeSinceLastMessage < cooldownSeconds * 1000) {
-      return;
-    }
-
-    const minXP = levelingConfig.xpRange?.min ?? levelingConfig.xpPerMessage?.min ?? 15;
-    const maxXP = levelingConfig.xpRange?.max ?? levelingConfig.xpPerMessage?.max ?? 25;
-
-    const safeMinXP = Math.max(1, minXP);
-    const safeMaxXP = Math.max(safeMinXP, maxXP);
-
-    const xpToGive = Math.floor(Math.random() * (safeMaxXP - safeMinXP + 1)) + safeMinXP;
-
-    let finalXP = xpToGive;
-    if (levelingConfig.xpMultiplier && levelingConfig.xpMultiplier > 1) {
-      finalXP = Math.floor(finalXP * levelingConfig.xpMultiplier);
-    }
-
-    const result = await addXp(client, message.guild, member, finalXP);
-
-    if (result?.leveledUp) {
-      logger.info(
-        `${message.author.tag} leveled up to level ${result.level} in ${message.guild.name}`
-      );
-    }
-  } catch (error) {
-    logger.error('Error handling leveling for message:', error);
-  }
-}
+      const failureMessage = await message.channel.send(`❌
