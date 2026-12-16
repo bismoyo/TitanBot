@@ -503,10 +503,6 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
       .setLabel('PayPal')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
-      .setCustomId(`donation_open_form:${welcomeMessageId}`)
-      .setLabel('Edit Form')
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
       .setCustomId(`donation_cancel_invoice:${welcomeMessageId}`)
       .setLabel('Cancel Invoice')
       .setStyle(ButtonStyle.Danger),
@@ -532,13 +528,13 @@ function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = fal
 
   buttons.push(
     new ButtonBuilder()
+      .setCustomId(`donation_open_form:${welcomeMessageId}`)
+      .setLabel('Edit Formulir')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
       .setCustomId(`donation_cancel_invoice:${welcomeMessageId}`)
       .setLabel('Cancel Invoice')
       .setStyle(ButtonStyle.Danger),
-    new ButtonBuilder()
-      .setCustomId(`donation_open_form:${welcomeMessageId}`)
-      .setLabel('Edit Form')
-      .setStyle(ButtonStyle.Secondary),
   );
 
   return new ActionRowBuilder().addComponents(buttons.slice(0, 5));
@@ -1361,13 +1357,46 @@ const donationConfirmOrderHandler = {
           return;
         }
 
+        const oldSummaryEmbed = summaryMsg?.embeds?.[0];
+        const ign = cachedForm?.ign || extractFieldValue(oldSummaryEmbed, 'In-Game Name / ID');
+        const packageAmount = cachedForm?.packageAmount || extractFieldValue(oldSummaryEmbed, 'Package / Total');
+        const notes = cachedForm?.notes || extractFieldValue(oldSummaryEmbed, 'Notes');
+
+        const choosePaymentEmbed = applyServerBranding(createEmbed({
+          title: '💳 Pilih Metode Pembayaran',
+          description: [
+            `Halo ${interaction.user}, pesanan kamu telah dikonfirmasi!`,
+            'Silakan pilih metode pembayaran yang tersedia di bawah ini untuk melanjutkan ke proses invoice:',
+            '',
+            `**In-Game Name / ID:** \`${ign}\``,
+            `**Paket / Nominal:** \`${packageAmount}\``,
+            `**Catatan:** ${notes}`,
+            '',
+            '• **QRIS** — Pembayaran instan & verifikasi otomatis',
+            '• **PayPal** — Pembayaran internasional',
+          ].join('\n'),
+          color: '#57F287',
+        }), interaction.guild, '#57F287');
+
         await interaction.update({
           components: [buildWelcomeActionRow({ formSubmitted: true, orderConfirmed: true })],
         });
 
         if (summaryMsg) {
           await summaryMsg.edit({
+            embeds: [choosePaymentEmbed],
             components: [buildPaymentSelectionRow(interaction.message.id)],
+          });
+        } else {
+          const sentMsg = await interaction.channel.send({
+            embeds: [choosePaymentEmbed],
+            components: [buildPaymentSelectionRow(interaction.message.id)],
+          });
+          submittedDonationForms.set(String(interaction.channelId), {
+            ign,
+            packageAmount,
+            notes,
+            summaryMessageId: sentMsg.id,
           });
         }
         return;
