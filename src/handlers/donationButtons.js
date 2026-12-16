@@ -1253,7 +1253,7 @@ const donationOrderCompleteHandler = {
         await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
       }
 
-      await setChannelStatusLight(interaction.channel, 'done');
+      setChannelStatusLight(interaction.channel, 'done').catch(() => {});
 
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
