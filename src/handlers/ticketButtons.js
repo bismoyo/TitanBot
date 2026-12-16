@@ -1,6 +1,6 @@
 import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed } from '../utils/embeds.js';
-import { createTicket, closeTicket, claimTicket, updateTicketPriority } from '../services/ticket.js';
+import { createTicket, closeTicket, claimTicket, updateTicketPriority, getSavedTicketTranscript } from '../services/ticket.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { logTicketEvent } from '../utils/ticket/ticketLogging.js';
 import { logger } from '../utils/logger.js';
@@ -523,6 +523,50 @@ const deleteTicketHandler = {
   }
 };
 
+const ticketViewTranscriptHandler = {
+  name: 'ticket_view_transcript',
+  async execute(interaction, client, args) {
+    try {
+      const parts = interaction.customId.split(':');
+      const channelId = args?.[0] || parts[1];
+      const saved = getSavedTicketTranscript(channelId);
+
+      if (!saved?.content) {
+        await interaction.reply({
+          content: '❌ Transcript archive for this ticket is no longer available in memory.',
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      const attachment = new AttachmentBuilder(
+        Buffer.from(saved.content, 'utf8'),
+        { name: saved.fileName || `transcript-${channelId}.txt` }
+      );
+
+      const embed = applyGuildFooter(createEmbed({
+        title: `📄 Ticket Transcript — #${saved.channelName || channelId}`,
+        description: 'Here is the conversation transcript archive for your closed ticket.',
+        color: 0x3498db,
+      }), interaction.guild);
+
+      await interaction.reply({
+        embeds: [embed],
+        files: [attachment],
+        flags: MessageFlags.Ephemeral,
+      });
+    } catch (error) {
+      logger.error('Error viewing ticket transcript:', error);
+      if (!interaction.replied && !interaction.deferred) {
+        await interaction.reply({
+          content: '❌ Failed to load ticket transcript.',
+          flags: MessageFlags.Ephemeral,
+        }).catch(() => {});
+      }
+    }
+  }
+};
+
 export default createTicketHandler;
 export {
   createTicketModalHandler,
@@ -532,5 +576,6 @@ export {
   priorityTicketHandler,
   unclaimTicketHandler,
   reopenTicketHandler,
-  deleteTicketHandler
+  deleteTicketHandler,
+  ticketViewTranscriptHandler
 };
