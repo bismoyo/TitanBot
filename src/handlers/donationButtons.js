@@ -513,6 +513,10 @@ function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = fal
         .setCustomId('donation_check_payment')
         .setLabel('Cek Pembayaran')
         .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId('donation_simulate_paid')
+        .setLabel('Test Paid (Dev)')
+        .setStyle(ButtonStyle.Secondary),
     );
   } else {
     buttons.push(
@@ -1003,11 +1007,12 @@ const donationCheckPaymentHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
+      const isSimulated = interaction.customId === 'donation_simulate_paid';
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
       const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
-      const transactionId = ticketData?.payment?.transactionId;
+      const transactionId = ticketData?.payment?.transactionId || (isSimulated ? `DEV-${Date.now().toString(36).toUpperCase()}` : null);
 
       if (!transactionId) {
         await safeSendInteractionReply(interaction, {
@@ -1026,28 +1031,31 @@ const donationCheckPaymentHandler = {
         return;
       }
 
-      const statusData = await getPayoraQrisStatus(transactionId);
-      const paid = isPayoraPaidStatus(statusData);
+      let paid = isSimulated;
+      if (!isSimulated) {
+        const statusData = await getPayoraQrisStatus(transactionId);
+        paid = isPayoraPaidStatus(statusData);
 
-      if (!paid) {
-        const currentStatus = String(
-          statusData?.status ?? statusData?.transaction_status ?? 'pending'
-        ).toUpperCase();
+        if (!paid) {
+          const currentStatus = String(
+            statusData?.status ?? statusData?.transaction_status ?? 'pending'
+          ).toUpperCase();
 
-        await safeSendInteractionReply(interaction, {
-          embeds: [
-            applyServerBranding(
-              createEmbed({
-                title: 'Pembayaran Belum Diterima',
-                description: `Status transaksi \`${transactionId}\` saat ini masih **${currentStatus}**. Silakan selesaikan pembayaran lalu klik **Cek Pembayaran** kembali.`,
-                color: '#FEE75C',
-              }),
-              interaction.guild,
-              '#FEE75C'
-            ),
-          ],
-        });
-        return;
+          await safeSendInteractionReply(interaction, {
+            embeds: [
+              applyServerBranding(
+                createEmbed({
+                  title: 'Pembayaran Belum Diterima',
+                  description: `Status transaksi \`${transactionId}\` saat ini masih **${currentStatus}**. Silakan selesaikan pembayaran lalu klik **Cek Pembayaran** kembali.`,
+                  color: '#FEE75C',
+                }),
+                interaction.guild,
+                '#FEE75C'
+              ),
+            ],
+          });
+          return;
+        }
       }
 
       clearInvoiceExpiryTimer(interaction.channelId);
@@ -1231,9 +1239,7 @@ const donationOrderCompleteHandler = {
       if (!(await ensureGuildContext(interaction))) return;
 
       if (!interaction.deferred && !interaction.replied) {
-        await interaction.deferUpdate().catch(async () => {
-          await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
-        });
+        await interaction.deferUpdate().catch(() => {});
       }
 
       const config = await getGuildConfig(client, interaction.guildId).catch(() => ({}));
@@ -1250,27 +1256,13 @@ const donationOrderCompleteHandler = {
 
       clearInvoiceExpiryTimer(interaction.channelId);
 
-      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
-      if (ticketData) {
-        ticketData.fulfillment = {
-          ...(ticketData.fulfillment || {}),
-          status: 'completed',
-          completedBy: interaction.user.id,
-          completedAt: new Date().toISOString(),
-        };
-        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch((err) => {
-          logger.warn('Failed saving completed ticket data:', { channelId: interaction.channelId, error: err.message });
-        });
-      }
-
-      setChannelStatusLight(interaction.channel, 'done').catch(() => {});
-
+      // 1. Langsung update UI embed & matikan tombol supaya tidak terlihat loading/stuck
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
         const completedEmbed = applyServerBranding(
           createEmbed({
             title: 'Donasi Selesai Dikirim',
-            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Staff: SELESAI** oleh ${interaction.user}. Tiket akan dihapus otomatis dalam 3 detik.`,
+            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Staff: SELESAI** oleh ${interaction.user}. Tiket akan dihapus otomatis dalam beberapa detik.`,
             color: '#57F287',
             fields: oldEmbed.fields,
           }),
@@ -1281,28 +1273,40 @@ const donationOrderCompleteHandler = {
         await interaction.message.edit({
           embeds: [completedEmbed],
           components: [buildStaffProcessRow({ claimed: true, completed: true })],
-        }).catch((err) => {
-          logger.warn('Failed editing completed embed:', { channelId: interaction.channelId, error: err.message });
-        });
+        }).catch(() => {});
       }
 
-      await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
-      const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
+      // 2. Jalankan DB update, transkrip, dan DM secara paralel
+      const saveDbPromise = getDonationTicketData(interaction.guildId, interaction.channelId)
+        .then((ticketData) => {
+          if (!ticketData) return;
+          ticketData.fulfillment = {
+            ...(ticketData.fulfillment || {}),
+            status: 'completed',
+            completedBy: interaction.user.id,
+            completedAt: new Date().toISOString(),
+          };
+          return saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData);
+        })
+        .catch(() => {});
 
-      await closeDonationTicket(interaction.channel, interaction.user, 'done', {
-        transcriptRow,
-        sendDm: true,
-      }).catch((err) => {
-        logger.warn('Error during closeDonationTicket on complete:', { channelId: interaction.channelId, error: err.message });
-      });
+      const closeAndDmPromise = (async () => {
+        await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
+        const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
+        await closeDonationTicket(interaction.channel, interaction.user, 'done', {
+          transcriptRow,
+          sendDm: true,
+        }).catch(() => {});
+      })();
 
-      setTimeout(async () => {
-        try {
-          await deleteDonationTicket(interaction.channel, interaction.member);
-        } catch {
-          await interaction.channel?.delete('Donation completed').catch(() => {});
-        }
-      }, 3000);
+      await Promise.allSettled([saveDbPromise, closeAndDmPromise]);
+
+      // 3. Hapus channel tiket (dengan fallback langsung channel.delete jika helper gagal)
+      try {
+        await deleteDonationTicket(interaction.channel, interaction.member);
+      } catch {
+        await interaction.channel?.delete('Donation completed').catch(() => {});
+      }
     } catch (error) {
       logger.error('Error completing donation order:', error);
       await interaction.followUp({
