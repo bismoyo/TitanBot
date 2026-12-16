@@ -3,6 +3,7 @@ import { logger } from '../utils/logger.js';
 
 const apiKey = process.env.GEMINI_API_KEY?.trim();
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const SERVER_KNOWLEDGE_PROMPT = `
 Kamu adalah asisten AI resmi untuk server **RF Online : Absolute Zero**.
@@ -58,7 +59,7 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
     ].join('\n');
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: GEMINI_MODEL,
       contents: userPrompt,
       config: {
         systemInstruction: SERVER_KNOWLEDGE_PROMPT,
@@ -128,7 +129,7 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
     ].join('\n');
 
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: GEMINI_MODEL,
       contents: userPrompt,
       config: {
         systemInstruction: SERVER_KNOWLEDGE_PROMPT,
