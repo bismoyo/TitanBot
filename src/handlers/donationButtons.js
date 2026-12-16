@@ -444,7 +444,7 @@ async function ensureGuildContext(interaction) {
   return false;
 }
 
-async function assertDonationPermission(interaction, client, actionLabel, options = {}, timeoutMs = 2500) {
+async function assertDonationPermission(interaction, client, actionLabel, options = {}, timeoutMs = 4000) {
   const { allowTicketCreator = false } = options;
 
   let context;
@@ -1143,10 +1143,21 @@ const donationOrderClaimHandler = {
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
-      await assertDonationPermission(interaction, client, 'claim donation processing', {}, 2000);
+      const config = await getGuildConfig(client, interaction.guildId).catch(() => ({}));
+      const hasStaffRole = config?.donationStaffRoleId
+        ? interaction.member?.roles?.cache?.has(config.donationStaffRoleId)
+        : false;
+      const hasManageChannels =
+        interaction.memberPermissions?.has('ManageChannels') ||
+        interaction.memberPermissions?.has('Administrator');
+
+      if (!hasStaffRole && !hasManageChannels) {
+        await assertDonationPermission(interaction, client, 'claim donation processing', {}, 4000);
+      }
+
       clearInvoiceExpiryTimer(interaction.channelId);
 
-      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId);
+      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
       if (ticketData) {
         ticketData.fulfillment = {
           ...(ticketData.fulfillment || {}),
@@ -1154,7 +1165,7 @@ const donationOrderClaimHandler = {
           claimedBy: interaction.user.id,
           claimedAt: new Date().toISOString(),
         };
-        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData);
+        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
       }
 
       await setChannelStatusLight(interaction.channel, 'claimed');
@@ -1193,10 +1204,20 @@ const donationOrderClaimHandler = {
       });
     } catch (error) {
       logger.error('Error claiming donation order:', error);
-      await replyUserError(interaction, {
-        type: ErrorTypes.UNKNOWN,
-        message: `Gagal meng-claim donasi: ${error.message}`,
-      }).catch(() => {});
+      const errEmbed = applyServerBranding(
+        createEmbed({
+          title: 'Gagal Claim Donasi',
+          description: error.userMessage || error.message || 'Terjadi kesalahan saat meng-claim donasi.',
+          color: '#ED4245',
+        }),
+        interaction.guild,
+        '#ED4245'
+      );
+      if (interaction.deferred || interaction.replied) {
+        await interaction.editReply({ embeds: [errEmbed] }).catch(() => {});
+      } else {
+        await interaction.reply({ embeds: [errEmbed], flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
     }
   },
 };
@@ -1210,10 +1231,21 @@ const donationOrderCompleteHandler = {
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
-      await assertDonationPermission(interaction, client, 'complete donation processing', {}, 2000);
+      const config = await getGuildConfig(client, interaction.guildId).catch(() => ({}));
+      const hasStaffRole = config?.donationStaffRoleId
+        ? interaction.member?.roles?.cache?.has(config.donationStaffRoleId)
+        : false;
+      const hasManageChannels =
+        interaction.memberPermissions?.has('ManageChannels') ||
+        interaction.memberPermissions?.has('Administrator');
+
+      if (!hasStaffRole && !hasManageChannels) {
+        await assertDonationPermission(interaction, client, 'complete donation processing', {}, 4000);
+      }
+
       clearInvoiceExpiryTimer(interaction.channelId);
 
-      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId);
+      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
       if (ticketData) {
         ticketData.fulfillment = {
           ...(ticketData.fulfillment || {}),
@@ -1221,7 +1253,7 @@ const donationOrderCompleteHandler = {
           completedBy: interaction.user.id,
           completedAt: new Date().toISOString(),
         };
-        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData);
+        await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
       }
 
       await setChannelStatusLight(interaction.channel, 'done');
@@ -1247,7 +1279,7 @@ const donationOrderCompleteHandler = {
 
       const transcriptData = await captureChannelTranscript(interaction.channel, interaction.guild);
 
-      await closeDonationTicket(interaction.channel, interaction.user, 'done');
+      await closeDonationTicket(interaction.channel, interaction.user, 'done').catch(() => {});
 
       await sendTranscriptButtonDm({
         client,
@@ -1276,10 +1308,20 @@ const donationOrderCompleteHandler = {
       }, 3000);
     } catch (error) {
       logger.error('Error completing donation order:', error);
-      await replyUserError(interaction, {
-        type: ErrorTypes.UNKNOWN,
-        message: `Gagal menandai donasi selesai: ${error.message}`,
-      }).catch(() => {});
+      const errEmbed = applyServerBranding(
+        createEmbed({
+          title: 'Gagal Menyelesaikan Donasi',
+          description: error.userMessage || error.message || 'Terjadi kesalahan saat menandai donasi selesai.',
+          color: '#ED4245',
+        }),
+        interaction.guild,
+        '#ED4245'
+      );
+      if (interaction.deferred || interaction.replied) {
+        await interaction.editReply({ embeds: [errEmbed] }).catch(() => {});
+      } else {
+        await interaction.reply({ embeds: [errEmbed], flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
     }
   },
 };
