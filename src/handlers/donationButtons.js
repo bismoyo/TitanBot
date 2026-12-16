@@ -1258,7 +1258,9 @@ const donationOrderCompleteHandler = {
 
       clearInvoiceExpiryTimer(interaction.channelId);
 
-      // 1. Update embed utama & matikan tombol
+      // 1. Ubah ikon channel jadi centang hijau (✅), update embed utama, & matikan tombol
+      setChannelStatusLight(interaction.channel, 'done').catch(() => {});
+
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
         const completedEmbed = applyServerBranding(
@@ -1278,24 +1280,13 @@ const donationOrderCompleteHandler = {
         }).catch(() => {});
       }
 
-      // 2. Kirim pesan notifikasi penutupan otomatis 3 detik ke channel
-      const closingEmbed = applyServerBranding(
-        createEmbed({
-          title: '✅ Donasi Selesai',
-          description: `Pesanan telah diselesaikan oleh ${interaction.user}.\nTranskrip & ringkasan telah dikirim ke DM.\n\n**Tiket ini akan tertutup otomatis dalam 3 detik...**`,
-          color: '#57F287',
-        }),
-        interaction.guild,
-        '#57F287'
-      );
-
-      await interaction.channel?.send({
-        embeds: [closingEmbed],
-      }).catch(() => {});
-
-      // 3. Simpan DB & simpan transkrip ke memori untuk tombol View Transcript
+      // 2. Simpan DB & simpan transkrip ke memori untuk tombol View Transcript
       const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
       if (ticketData) {
+        ticketData.status = 'closed';
+        ticketData.closedBy = interaction.user.id;
+        ticketData.closedAt = new Date().toISOString();
+        ticketData.closeReason = 'done';
         ticketData.fulfillment = {
           ...(ticketData.fulfillment || {}),
           status: 'completed',
@@ -1305,10 +1296,10 @@ const donationOrderCompleteHandler = {
         await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
       }
 
-      await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
+      const transcriptData = await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
       const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
 
-      // 4. Cari ID donor & kirim DM penutupan (hanya tombol View Transcript, tanpa lampiran file di atas) + DM Feedback
+      // 3. Kirim DM penutupan (tombol View Transcript saja) & DM Survey Feedback ke donor
       const donorId =
         ticketData?.userId ||
         oldEmbed?.description?.match(/<@!?(\d+)>/)?.[1] ||
@@ -1342,7 +1333,6 @@ const donationOrderCompleteHandler = {
           logger.warn(`Could not send completion DM to user ${donorId}: ${dmError.message}`);
         });
 
-        // Kirim DM Survey Feedback setelah DM penutupan
         const feedbackEmbed = applyServerBranding(
           createEmbed({
             title: '⭐ How was your donation experience?',
@@ -1380,23 +1370,39 @@ const donationOrderCompleteHandler = {
         });
       }
 
-      // 5. Update status closed di service tanpa kirim DM ganda
-      await closeDonationTicket(interaction.channel, interaction.user, 'done', {
-        transcriptRow,
-        sendDm: false,
-      }).catch(() => {});
-      
-      // 6. Tunggu 3 detik lalu pastikan channel benar-benar dihapus
-      setTimeout(async () => {
-        const channelId = interaction.channel?.id;
-        await deleteDonationTicket(interaction.channel, interaction.member).catch(() => {});
-
-        if (channelId && interaction.guild?.channels?.cache?.has(channelId)) {
-          await interaction.channel.delete('Donation completed').catch((err) => {
-            logger.error('Failed to force delete ticket channel:', { channelId, error: err.message });
+      // 4. Kirim transkrip ke channel log admin jika dikonfigurasi
+      if (transcriptData && config?.donationTranscriptChannelId) {
+        const transcriptChannel = await client.channels.fetch(config.donationTranscriptChannelId).catch(() => null);
+        if (transcriptChannel?.isSendable?.()) {
+          const logAttachment = new AttachmentBuilder(Buffer.from(transcriptData.content, 'utf-8'), {
+            name: transcriptData.fileName,
           });
+          await transcriptChannel.send({
+            content: `📄 Transcript tiket **#${interaction.channel.name}** diselesaikan oleh ${interaction.user}`,
+            files: [logAttachment],
+          }).catch(() => {});
         }
-      }, 3000);
+      }
+
+      // 5. Kirim notifikasi penutupan 3 detik lalu langsung hapus channel
+      const closingEmbed = applyServerBranding(
+        createEmbed({
+          title: '✅ Donasi Selesai',
+          description: `Pesanan telah diselesaikan oleh ${interaction.user}.\nTranskrip & ringkasan telah dikirim ke DM.\n\n**Tiket ini akan tertutup otomatis dalam 3 detik...**`,
+          color: '#57F287',
+        }),
+        interaction.guild,
+        '#57F287'
+      );
+
+      await interaction.channel?.send({
+        embeds: [closingEmbed],
+      }).catch(() => {});
+
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await interaction.channel?.delete('Donation completed').catch((err) => {
+        logger.error('Failed to delete ticket channel on complete:', { channelId: interaction.channelId, error: err.message });
+      });
     } catch (error) {
       logger.error('Error completing donation order:', error);
       await interaction.followUp({
