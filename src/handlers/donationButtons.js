@@ -28,8 +28,8 @@ import { replyUserError, ErrorTypes, handleInteractionError, createError } from 
 import { getDonationPermissionContext } from '../utils/ticket/donationPermissions.js';
 import { getDonationTicketData, saveDonationTicketData } from '../utils/database.js';
 import { generatePayoraQris, getPayoraQrisStatus, isPayoraPaidStatus } from '../services/payoraService.js';
+import { createPayPalOrder, checkOrCapturePayPalOrder } from '../services/paypalService.js';
 
-const PAYPAL_TARGET = 'admin@your-domain.com'; // Replace with your official PayPal email or @paypal.me
 const INVOICE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 
 const STATUS_LIGHTS = {
@@ -348,13 +348,22 @@ async function buildQrisAttachment(payoraData) {
   return new AttachmentBuilder(Buffer.from(arrayBuffer), { name: 'qris.png' });
 }
 
-function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData = null, hasQrAttachment = false, expiresAtUnix }) {
+function buildPaymentInvoiceEmbed({
+  interaction,
+  oldEmbed,
+  methodKey,
+  payoraData = null,
+  paypalData = null,
+  hasQrAttachment = false,
+  expiresAtUnix,
+}) {
   const isQris = methodKey === 'qris';
   const paymentLabel = isQris ? 'QRIS' : 'PayPal';
   const payoraInfo = isQris && payoraData ? extractPayoraVisuals(payoraData) : {};
-  const orderId = payoraInfo.transactionId
-    ? String(payoraInfo.transactionId)
-    : `AZ-${interaction.channelId.slice(-6).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+
+  const orderId = isQris
+    ? (payoraInfo.transactionId ? String(payoraInfo.transactionId) : `AZ-${interaction.channelId.slice(-6).toUpperCase()}`)
+    : (paypalData?.orderId ? String(paypalData.orderId) : `PP-${interaction.channelId.slice(-6).toUpperCase()}`);
 
   const cachedForm = submittedDonationForms.get(String(interaction.channelId));
   const packageText = cachedForm?.packageAmount || extractFieldValue(oldEmbed, 'Package / Total');
@@ -364,13 +373,21 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
   const adminFee = 0;
 
   let totalAmountText = packageText;
-  if (isQris && payoraInfo.apiTotal) {
-    totalAmountText = formatIdr(payoraInfo.apiTotal);
-  } else if (baseAmount !== null) {
-    totalAmountText = formatIdr(baseAmount + adminFee);
+  let feeText = formatIdr(adminFee);
+
+  if (isQris) {
+    if (payoraInfo.apiTotal) {
+      totalAmountText = formatIdr(payoraInfo.apiTotal);
+    } else if (baseAmount !== null) {
+      totalAmountText = formatIdr(baseAmount + adminFee);
+    }
+  } else if (paypalData) {
+    totalAmountText = `${paypalData.value} ${paypalData.currency}`;
+    feeText = `0.00 ${paypalData.currency}`;
   }
 
   const deadlineUnix = expiresAtUnix || Math.floor((Date.now() + INVOICE_TIMEOUT_MS) / 1000);
+  const isSandbox = String(process.env.PAYPAL_MODE || 'sandbox').toLowerCase() !== 'live';
 
   const instructionText = isQris
     ? [
@@ -380,7 +397,12 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
         '',
         'After completing payment, click **Check Payment** for automatic verification via PayOra.',
       ].join('\n')
-    : `Send payment to PayPal **\`${PAYPAL_TARGET}\`** for **${packageText}** with Order ID \`${orderId}\` in the note, then click **Confirm Donation**.`;
+    : [
+        'Click **Pay with PayPal** below to open the official PayPal Checkout page and complete your payment.',
+        isSandbox ? '*(Sandbox Mode active — use your PayPal Sandbox buyer account; no real money will be charged.)*' : '',
+        '',
+        'Once you have completed checkout on PayPal, click **Check Payment** to verify automatically.',
+      ].filter(Boolean).join('\n');
 
   const invoiceEmbed = applyServerBranding(createEmbed({
     title: 'Awaiting Payment',
@@ -396,12 +418,14 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
     color: '#FEE75C',
     fields: [
       { name: 'Payment Method', value: paymentLabel, inline: true },
-      { name: 'Payment Fee', value: formatIdr(adminFee), inline: true },
+      { name: 'Payment Fee', value: feeText, inline: true },
       { name: 'Total Amount', value: `**${totalAmountText}**`, inline: true },
       { name: `${paymentLabel} Valid Until`, value: `<t:${deadlineUnix}:F> (<t:${deadlineUnix}:R>)`, inline: false },
       {
         name: 'Payment Status',
-        value: isQris ? 'PayOra QRIS - PENDING' : 'PayPal - PENDING',
+        value: isQris
+          ? 'PayOra QRIS - PENDING'
+          : `PayPal${isSandbox ? ' (Sandbox)' : ''} - PENDING`,
         inline: false,
       },
       {
@@ -513,15 +537,24 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
   );
 }
 
-function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = false } = {}) {
+function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = false, paypalApproveUrl = null } = {}) {
   const buttons = [];
+
+  if (paypalApproveUrl) {
+    buttons.push(
+      new ButtonBuilder()
+        .setLabel('Pay with PayPal')
+        .setURL(paypalApproveUrl)
+        .setStyle(ButtonStyle.Link),
+    );
+  }
 
   if (showCheckPayment) {
     buttons.push(
       new ButtonBuilder()
         .setCustomId('donation_check_payment')
         .setLabel('Check Payment')
-        .setStyle(ButtonStyle.Primary),
+        .setStyle(ButtonStyle.Success),
     );
   } else {
     buttons.push(
@@ -844,7 +877,7 @@ const donationFormModalHandler = {
             '',
             'Please choose an available payment method below to generate your invoice:',
             '• **QRIS** — Instant payment & automatic verification',
-            '• **PayPal** — International payment',
+            '• **PayPal** — International payment & automatic verification',
           ].join('\n'),
           color: '#57F287',
         }), interaction.guild, '#57F287');
@@ -901,24 +934,26 @@ const donationSelectPaymentHandler = {
         return;
       }
 
+      const cachedForm = submittedDonationForms.get(String(interaction.channelId));
+      const packageText = cachedForm?.packageAmount || extractFieldValue(oldEmbed, 'Package / Total', '');
+      const numericAmount = parseAmountNumber(packageText);
+
+      if (!numericAmount) {
+        await replyUserError(interaction, {
+          type: ErrorTypes.VALIDATION,
+          message: 'Could not read a valid numeric amount from **Package / Amount**. Please click **Edit Form** and include a numeric amount (e.g. `50000`).',
+        });
+        return;
+      }
+
+      await interaction.deferUpdate().catch(() => {});
+
       let payoraData = null;
+      let paypalData = null;
       let qrAttachment = null;
       const expiresAtUnix = Math.floor((Date.now() + INVOICE_TIMEOUT_MS) / 1000);
 
       if (methodKey === 'qris') {
-        const cachedForm = submittedDonationForms.get(String(interaction.channelId));
-        const packageText = cachedForm?.packageAmount || extractFieldValue(oldEmbed, 'Package / Total', '');
-        const numericAmount = parseAmountNumber(packageText);
-
-        if (!numericAmount) {
-          await replyUserError(interaction, {
-            type: ErrorTypes.VALIDATION,
-            message: 'Could not read a valid numeric amount from **Package / Amount**. Please click **Edit Form** and include a numeric amount (e.g. `50000`).',
-          });
-          return;
-        }
-
-        await interaction.deferUpdate().catch(() => {});
         payoraData = await generatePayoraQris(numericAmount);
         qrAttachment = await buildQrisAttachment(payoraData);
         const { transactionId } = extractPayoraVisuals(payoraData);
@@ -937,11 +972,21 @@ const donationSelectPaymentHandler = {
           await saveDonationTicketData(interaction.guildId, interaction.channelId, ticketData).catch(() => {});
         }
       } else {
+        paypalData = await createPayPalOrder({
+          amount: numericAmount,
+          referenceId: interaction.channelId,
+          description: `${interaction.guild?.name || 'Server'} Donation - ${packageText}`,
+        });
+
         const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
-        if (ticketData) {
+        if (ticketData && paypalData.orderId) {
           ticketData.payment = {
             provider: 'paypal',
             method: 'paypal',
+            transactionId: String(paypalData.orderId),
+            amount: paypalData.value,
+            currency: paypalData.currency,
+            approveUrl: paypalData.approveUrl,
             status: 'pending',
             expiresAt: new Date(expiresAtUnix * 1000).toISOString(),
             createdAt: new Date().toISOString(),
@@ -957,6 +1002,7 @@ const donationSelectPaymentHandler = {
         oldEmbed,
         methodKey,
         payoraData,
+        paypalData,
         hasQrAttachment: Boolean(qrAttachment),
         expiresAtUnix,
       });
@@ -964,14 +1010,15 @@ const donationSelectPaymentHandler = {
       const payload = {
         embeds: [invoiceEmbed],
         files: qrAttachment ? [qrAttachment] : [],
-        components: [buildConfirmDonationRow(welcomeMessageId, { showCheckPayment: methodKey === 'qris' })],
+        components: [
+          buildConfirmDonationRow(welcomeMessageId, {
+            showCheckPayment: true,
+            paypalApproveUrl: methodKey === 'paypal' ? paypalData?.approveUrl : null,
+          }),
+        ],
       };
 
-      if (interaction.deferred) {
-        await interaction.editReply(payload).catch(() => {});
-      } else {
-        await interaction.update(payload).catch(() => {});
-      }
+      await interaction.editReply(payload).catch(() => {});
 
       scheduleInvoiceExpiryTimer({
         client,
@@ -1017,6 +1064,7 @@ const donationCheckPaymentHandler = {
 
       const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
       const transactionId = ticketData?.payment?.transactionId;
+      const provider = ticketData?.payment?.provider || 'payora';
 
       if (!transactionId) {
         await safeSendInteractionReply(interaction, {
@@ -1024,7 +1072,7 @@ const donationCheckPaymentHandler = {
             applyServerBranding(
               createEmbed({
                 title: 'Transaction Not Found',
-                description: 'PayOra transaction ID was not found for this ticket. Please click **QRIS** again to generate a new invoice.',
+                description: 'Payment transaction ID was not found for this ticket. Please select **QRIS** or **PayPal** again to generate a new invoice.',
                 color: '#ED4245',
               }),
               interaction.guild,
@@ -1035,14 +1083,22 @@ const donationCheckPaymentHandler = {
         return;
       }
 
-      const statusData = await getPayoraQrisStatus(transactionId);
-      const paid = isPayoraPaidStatus(statusData);
+      let paid = false;
+      let currentStatus = 'PENDING';
 
-      if (!paid) {
-        const currentStatus = String(
+      if (provider === 'paypal') {
+        const ppResult = await checkOrCapturePayPalOrder(transactionId);
+        paid = ppResult.paid;
+        currentStatus = ppResult.status;
+      } else {
+        const statusData = await getPayoraQrisStatus(transactionId);
+        paid = isPayoraPaidStatus(statusData);
+        currentStatus = String(
           statusData?.status ?? statusData?.transaction_status ?? 'pending'
         ).toUpperCase();
+      }
 
+      if (!paid) {
         await safeSendInteractionReply(interaction, {
           embeds: [
             applyServerBranding(
@@ -1075,18 +1131,19 @@ const donationCheckPaymentHandler = {
       }
       await setChannelStatusLight(interaction.channel, 'paid');
 
+      const methodLabel = provider === 'paypal' ? 'PayPal' : 'PayOra QRIS';
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
         const updatedFields = oldEmbed.fields.map((f) =>
           f.name === 'Payment Status' || f.name === 'Pembayaran'
-            ? { name: 'Payment Status', value: `PayOra QRIS - PAID (${transactionId})`, inline: false }
+            ? { name: 'Payment Status', value: `${methodLabel} - PAID (${transactionId})`, inline: false }
             : f
         );
 
         const paidEmbed = applyServerBranding(
           createEmbed({
             title: 'Payment Received — Awaiting Staff Processing',
-            description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nQRIS payment has been verified. Staff: please click **Staff: PROCESS** to begin fulfillment and **Staff: COMPLETE** once the donation has been delivered.`,
+            description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\n${methodLabel} payment has been verified. Staff: please click **Staff: PROCESS** to begin fulfillment and **Staff: COMPLETE** once the donation has been delivered.`,
             color: '#57F287',
             fields: updatedFields,
           }),
@@ -1105,7 +1162,7 @@ const donationCheckPaymentHandler = {
       const config = await getGuildConfig(client, interaction.guildId).catch(() => ({}));
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}QRIS payment for ${interaction.user} (\`${transactionId}\`) is **PAID**. Please wait for staff to process your donation.`,
+        content: `${staffMention}${methodLabel} payment for ${interaction.user} (\`${transactionId}\`) is **PAID**. Please wait for staff to process your donation.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
@@ -1114,14 +1171,14 @@ const donationCheckPaymentHandler = {
       await safeSendInteractionReply(interaction, {
         embeds: [
           applyServerBranding(
-            successEmbed('Payment Verified', `Transaction \`${transactionId}\` is **PAID**. Please wait for staff to process your donation.`),
+            successEmbed('Payment Verified', `Transaction \`${transactionId}\` (${methodLabel}) is **PAID**. Please wait for staff to process your donation.`),
             interaction.guild,
             '#57F287'
           ),
         ],
       });
     } catch (error) {
-      logger.error('Error checking PayOra payment status:', error);
+      logger.error('Error checking payment status:', error);
       await safeSendInteractionReply(interaction, {
         embeds: [
           applyServerBranding(
@@ -1557,7 +1614,7 @@ const donationConfirmOrderHandler = {
             '',
             'Please choose an available payment method below to generate your invoice:',
             '• **QRIS** — Instant payment & automatic verification',
-            '• **PayPal** — International payment',
+            '• **PayPal** — International payment & automatic verification',
           ].join('\n'),
           color: '#57F287',
         }), interaction.guild, '#57F287');
@@ -1586,7 +1643,7 @@ const donationConfirmOrderHandler = {
         return;
       }
 
-      // Stage 2: User clicks "Confirm Donation" on payment invoice embed (PayPal)
+      // Stage 2: Legacy fallback if Confirm Donation is clicked
       const oldEmbed = clickedEmbed;
       const paymentField = oldEmbed?.fields?.find(
         (f) => f.name === 'Payment Method' || f.name === 'Metode pembayaran'
@@ -1595,14 +1652,6 @@ const donationConfirmOrderHandler = {
       if (!paymentField || paymentField.value === 'Not selected yet') {
         await interaction.reply({
           content: 'Please select **QRIS** or **PayPal** first before pressing **Confirm Donation**.',
-          flags: MessageFlags.Ephemeral,
-        });
-        return;
-      }
-
-      if (paymentField.value.toUpperCase().includes('QRIS')) {
-        await interaction.reply({
-          content: 'QRIS payments are verified automatically. Please click **Check Payment** after scanning and transferring.',
           flags: MessageFlags.Ephemeral,
         });
         return;
