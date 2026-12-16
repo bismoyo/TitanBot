@@ -182,7 +182,7 @@ export const getUserTicketCount = wrapServiceBoundary(async function getUserTick
   context: {},
 });
 
-export async function createTicket(guild, member, categoryId, reason = 'No reason provided', priority = 'none') {
+export async function createTicket(guild, member, categoryId, reason = 'No reason provided', priority = 'none', categoryType = 'support') {
   try {
     const config = await getGuildConfig(guild.client, guild.id);
     const ticketConfig = config.tickets || {};
@@ -264,6 +264,7 @@ export async function createTicket(guild, member, categoryId, reason = 'No reaso
       id: channel.id,
       userId: member.id,
       guildId: guild.id,
+      category: categoryType,
       createdAt: new Date().toISOString(),
       status: 'open',
       claimedBy: null,
@@ -327,7 +328,8 @@ export async function createTicket(guild, member, categoryId, reason = 'No reaso
         priority: priority || 'none',
         metadata: {
           channelId: channel.id,
-          categoryName: category?.name || 'Default'
+          categoryName: category?.name || 'Default',
+          categoryType,
         }
       }
     });
