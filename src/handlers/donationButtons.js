@@ -537,15 +537,16 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
   );
 }
 
-function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = false, paypalApproveUrl = null } = {}) {
+function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = false, hasPayPalLink = false } = {}) {
   const buttons = [];
 
-  if (paypalApproveUrl) {
+  if (hasPayPalLink) {
     buttons.push(
       new ButtonBuilder()
+        .setCustomId('donation_open_paypal_checkout')
         .setLabel('Pay with PayPal')
-        .setURL(paypalApproveUrl)
-        .setStyle(ButtonStyle.Link),
+        .setEmoji('💳')
+        .setStyle(ButtonStyle.Primary),
     );
   }
 
@@ -1013,7 +1014,7 @@ const donationSelectPaymentHandler = {
         components: [
           buildConfirmDonationRow(welcomeMessageId, {
             showCheckPayment: true,
-            paypalApproveUrl: methodKey === 'paypal' ? paypalData?.approveUrl : null,
+            hasPayPalLink: methodKey === 'paypal' && Boolean(paypalData?.approveUrl),
           }),
         ],
       };
@@ -1049,6 +1050,41 @@ const donationSelectPaymentHandler = {
       } else if (!interaction.replied) {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: `Failed to update payment method: ${error.message}` });
       }
+    }
+  },
+};
+
+const donationOpenPayPalCheckoutHandler = {
+  name: 'donation_open_paypal_checkout',
+  async execute(interaction) {
+    try {
+      if (!(await ensureGuildContext(interaction))) return;
+
+      const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
+      const approveUrl = ticketData?.payment?.approveUrl;
+
+      if (!approveUrl) {
+        await interaction.reply({
+          content: 'PayPal checkout link was not found or has expired. Please click **PayPal** again to generate a new invoice.',
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      const linkRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setLabel('Open PayPal Checkout')
+          .setURL(approveUrl)
+          .setStyle(ButtonStyle.Link),
+      );
+
+      await interaction.reply({
+        content: `Click the button below to complete your PayPal payment for Order ID \`${ticketData.payment.transactionId}\`:`,
+        components: [linkRow],
+        flags: MessageFlags.Ephemeral,
+      });
+    } catch (error) {
+      logger.error('Error opening PayPal checkout link:', error);
     }
   },
 };
@@ -1925,6 +1961,7 @@ export {
   openDonationFormHandler,
   donationFormModalHandler,
   donationSelectPaymentHandler,
+  donationOpenPayPalCheckoutHandler,
   donationCheckPaymentHandler,
   donationOrderClaimHandler,
   donationOrderCompleteHandler,
