@@ -5,6 +5,42 @@ const apiKey = process.env.GEMINI_API_KEY?.trim();
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
+const FORBIDDEN_TOPICS_AND_WORDS = [
+  // Topik terlarang (RMT, cheat, eksploitasi)
+  'rmt',
+  'real money trade',
+  'jual beli akun',
+  'jual akun',
+  'beli akun',
+  'jual dalant',
+  'jual disena',
+  'jual cp',
+  'joki akun',
+  'cheat',
+  'cheater',
+  'cit',
+  'ngecit',
+  'speedhack',
+  'speed hack',
+  'wallhack',
+  'flyhack',
+  'dupe',
+  'duplikasi item',
+  'bug abuse',
+  'inject',
+  'bypass',
+  // Kata kasar umum
+  'anjing',
+  'anjir',
+  'bangsat',
+  'kontol',
+  'memek',
+  'ngentot',
+  'bajingan',
+  'tolol',
+  'goblok',
+];
+
 const SERVER_KNOWLEDGE_PROMPT = `
 Kamu adalah asisten AI resmi untuk server **RF Online : Absolute Zero**.
 Tugasmu memberikan respons yang ramah, singkat, dan membantu baik di dalam tiket (Support / Bug Reports) maupun saat pemain bertanya di channel komunitas.
@@ -50,6 +86,74 @@ export function getConfiguredAiChannelIds() {
       .map((id) => id.trim())
       .filter(Boolean)
   );
+}
+
+export function getBannedAiUserIds() {
+  const raw = process.env.AI_BANNED_USER_IDS || '';
+  return new Set(
+    raw
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean)
+  );
+}
+
+export function validateAiQuestion(userId, text) {
+  // 1. Cek blacklist user dari AI_BANNED_USER_IDS
+  const bannedUsers = getBannedAiUserIds();
+  if (userId && bannedUsers.has(userId)) {
+    return {
+      allowed: false,
+      reason: 'BANNED_USER',
+      userMessage: '🚫 Akses kamu ke fitur AI Assistant telah dibatasi oleh staf karena penyalahgunaan.',
+    };
+  }
+
+  const trimmed = (text || '').trim();
+
+  // 2. Cek panjang pesan (anti spam terlalu pendek / terlalu panjang)
+  if (trimmed.length < 3) {
+    return {
+      allowed: false,
+      reason: 'TOO_SHORT',
+      userMessage: null, // Abaikan diam-diam untuk chat singkat seperti "ok" / "p"
+    };
+  }
+
+  if (trimmed.length > 600) {
+    return {
+      allowed: false,
+      reason: 'TOO_LONG',
+      userMessage: '⚠️ Pertanyaan terlalu panjang (maksimal 600 karakter). Silakan ringkas pertanyaanmu.',
+    };
+  }
+
+  // 3. Cek spam karakter berulang (contoh: "aaaaaaaa" atau "????????")
+  if (/(.)\1{7,}/.test(trimmed)) {
+    return {
+      allowed: false,
+      reason: 'REPEATED_CHARS',
+      userMessage: '⚠️ Pesan terdeteksi sebagai spam karakter berulang.',
+    };
+  }
+
+  // 4. Cek kata kasar & topik terlarang (RMT / cheat / bug abuse)
+  const normalized = trimmed.toLowerCase().replace(/\s+/g, ' ');
+  const matchedKeyword = FORBIDDEN_TOPICS_AND_WORDS.find((word) => {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(?:^|\\b|\\s)${escaped}(?:$|\\b|\\s)`, 'i');
+    return regex.test(normalized);
+  });
+
+  if (matchedKeyword) {
+    return {
+      allowed: false,
+      reason: `FORBIDDEN_CONTENT:${matchedKeyword}`,
+      userMessage: '⛔ Pertanyaan ditolak karena mengandung kata kasar atau topik yang dilarang (RMT / cheat / eksploitasi). Jika ingin melapor pelanggaran, silakan gunakan tiket laporan resmi.',
+    };
+  }
+
+  return { allowed: true, reason: null, userMessage: null };
 }
 
 export async function generateTicketInitialReply({ ticketType, reason, username }) {
@@ -105,6 +209,12 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
 
   const category = detectTicketCategory(channel?.name, ticketData);
   if (category !== 'support' && category !== 'bug') return null;
+
+  const validation = validateAiQuestion(message.author.id, message.content);
+  if (!validation.allowed) {
+    logger.info(`Ticket AI blocked message from ${message.author.tag} (${validation.reason})`);
+    return null;
+  }
 
   try {
     const fetched = await channel.messages.fetch({ limit: 15 }).catch(() => null);
