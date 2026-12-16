@@ -29,7 +29,7 @@ const FORBIDDEN_TOPICS_AND_WORDS = [
   'bug abuse',
   'inject',
   'bypass',
-  // Kata kasar umum
+  // Kata kasar umum & variasi
   'anjing',
   'anjir',
   'bangsat',
@@ -38,12 +38,14 @@ const FORBIDDEN_TOPICS_AND_WORDS = [
   'ngentot',
   'bajingan',
   'tolol',
+  'tlol',
   'goblok',
+  'gblk',
 ];
 
 const SERVER_KNOWLEDGE_PROMPT = `
 Kamu adalah asisten AI resmi untuk server **RF Online : Absolute Zero**.
-Tugasmu memberikan respons yang ramah, singkat, dan membantu baik di dalam tiket (Support / Bug Reports) maupun saat pemain bertanya di channel komunitas.
+Tugasmu memberikan respons yang ramah, singkat, dan membantu baik di dalam tiket (Support / Bug Reports) maupun saat pemain bertanya melalui /ask.
 
 Aturan ketat:
 1. Jawab menggunakan Bahasa Indonesia yang santai, sopan, dan jelas (atau Bahasa Inggris jika pemain bertanya dalam Bahasa Inggris).
@@ -116,7 +118,7 @@ export function validateAiQuestion(userId, text) {
     return {
       allowed: false,
       reason: 'TOO_SHORT',
-      userMessage: null, // Abaikan diam-diam untuk chat singkat seperti "ok" / "p"
+      userMessage: '⚠️ Pertanyaan terlalu singkat (minimal 3 karakter).',
     };
   }
 
@@ -269,13 +271,18 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
   }
 }
 
-export async function generateChannelChatReply({ message, cleanQuestion, isDedicatedAiChannel = false }) {
+export async function generateChannelChatReply({
+  message = null,
+  interaction = null,
+  cleanQuestion,
+  isDedicatedAiChannel = false,
+}) {
   if (!ai) return null;
   if (!cleanQuestion || cleanQuestion.trim().length === 0) return null;
 
   try {
     let referencedContext = '';
-    if (message.reference?.messageId) {
+    if (message?.reference?.messageId && message?.channel) {
       const refMsg = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
       if (refMsg) {
         const refText = refMsg.content || refMsg.embeds?.[0]?.description || '';
@@ -285,13 +292,20 @@ export async function generateChannelChatReply({ message, cleanQuestion, isDedic
       }
     }
 
-    const modeLabel = isDedicatedAiChannel
-      ? 'Channel Tanya-Jawab / FAQ Khusus'
-      : 'Global Chat (Mention / Reply ke Bot)';
+    const channelObj = message?.channel || interaction?.channel;
+    const userObj = message?.author || interaction?.user;
+    const channelName = channelObj?.name || 'channel';
+    const username = userObj?.username || 'Pemain';
+
+    const modeLabel = interaction
+      ? 'Slash Command /ask (Ephemeral)'
+      : isDedicatedAiChannel
+        ? 'Channel Tanya-Jawab / FAQ Khusus'
+        : 'Global Chat';
 
     const userPrompt = [
-      `Lokasi: #${message.channel.name} (${modeLabel})`,
-      `Pemain: ${message.author.username}`,
+      `Lokasi: #${channelName} (${modeLabel})`,
+      `Pemain: ${username}`,
       referencedContext || null,
       `Pertanyaan / Pesan Pemain: ${cleanQuestion}`,
       '',
@@ -315,7 +329,8 @@ export async function generateChannelChatReply({ message, cleanQuestion, isDedic
 
     return text.length > 1800 ? `${text.slice(0, 1797)}...` : text;
   } catch (error) {
-    logger.error(`Failed to generate Gemini AI channel chat reply (${message.channel?.id}): ${formatAiError(error)}`);
+    const channelId = message?.channel?.id || interaction?.channel?.id || 'unknown';
+    logger.error(`Failed to generate Gemini AI channel chat reply (${channelId}): ${formatAiError(error)}`);
     return null;
   }
 }
