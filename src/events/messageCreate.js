@@ -18,19 +18,11 @@ import {
   isValidCountingMessage,
   recordCorrectCount,
 } from '../services/countingGameService.js';
-import { getTicketData, getDonationTicketData } from '../utils/database.js';
-import {
-  generateTicketFollowUpReply,
-  generateChannelChatReply,
-  getConfiguredAiChannelIds,
-  validateAiQuestion,
-} from '../services/aiService.js';
+import { getTicketData } from '../utils/database.js';
+import { generateTicketFollowUpReply } from '../services/aiService.js';
 
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
 const MESSAGE_XP_RATE_LIMIT_WINDOW_MS = 10000;
-const FAQ_AI_RATE_LIMIT_ATTEMPTS = 1;
-const FAQ_AI_RATE_LIMIT_WINDOW_MS = 60000; // Cooldown 60 detik per user di channel FAQ
-const FAQ_AI_AUTO_DELETE_MS = 60000; // Auto-delete 60 detik di channel FAQ
 
 export default {
   name: Events.MessageCreate,
@@ -47,10 +39,7 @@ export default {
 
       const prefixHandled = await handlePrefixCommand(message, client);
       if (!prefixHandled) {
-        const ticketAiHandled = await handleTicketAiFollowUp(message);
-        if (!ticketAiHandled) {
-          await handleDedicatedFaqChannelAi(message, client);
-        }
+        await handleTicketAiFollowUp(message);
       }
 
       await handleLeveling(message, client);
@@ -108,93 +97,6 @@ async function handleTicketAiFollowUp(message) {
     return true;
   } catch (error) {
     logger.error('Error handling ticket AI follow-up:', error);
-    return false;
-  }
-}
-
-async function handleDedicatedFaqChannelAi(message, client) {
-  try {
-    const aiChannelIds = getConfiguredAiChannelIds();
-    if (!aiChannelIds.has(message.channel.id)) {
-      return false;
-    }
-
-    if (!message.content || message.content.trim().length === 0) {
-      return false;
-    }
-
-    // Jangan pernah merespons di dalam channel donation ticket
-    const donationTicket = await getDonationTicketData(message.guild.id, message.channel.id).catch(() => null);
-    if (donationTicket) {
-      return false;
-    }
-
-    const botId = client.user?.id;
-    let cleanQuestion = message.content;
-    if (botId) {
-      cleanQuestion = cleanQuestion.replace(new RegExp(`<@!?${botId}>`, 'g'), '');
-    }
-    cleanQuestion = cleanQuestion.trim();
-
-    if (!cleanQuestion) {
-      return false;
-    }
-
-    // Validasi blacklist user, spam karakter, kata kasar, dan topik terlarang SEBELUM memanggil Gemini API
-    const validation = validateAiQuestion(message.author.id, cleanQuestion);
-    if (!validation.allowed) {
-      logger.warn(`FAQ AI blocked message from ${message.author.tag} (${message.author.id}) in #${message.channel.name}: ${validation.reason}`);
-      await message.delete().catch(() => {});
-      return true;
-    }
-
-    const rateLimitKey = `faq-ai:${message.guild.id}:${message.author.id}`;
-    const canAsk = await checkRateLimit(rateLimitKey, FAQ_AI_RATE_LIMIT_ATTEMPTS, FAQ_AI_RATE_LIMIT_WINDOW_MS);
-    if (!canAsk) {
-      return false;
-    }
-
-    await message.channel.sendTyping().catch(() => {});
-
-    const aiReply = await generateChannelChatReply({
-      message,
-      cleanQuestion,
-      isDedicatedAiChannel: true,
-    });
-
-    if (!aiReply) {
-      return false;
-    }
-
-    const deleteAtSeconds = Math.floor((Date.now() + FAQ_AI_AUTO_DELETE_MS) / 1000);
-    const aiEmbed = createEmbed({
-      title: '🤖 AI FAQ & Server Assistant',
-      description: `${aiReply}\n\n⏳ *Pesan ini akan ditutup otomatis <t:${deleteAtSeconds}:R>.*`,
-      color: 0x3498db,
-    })
-      .setFooter({
-        text: message.guild.name || 'RF Online : Absolute Zero',
-        iconURL: message.guild.iconURL() || undefined,
-      })
-      .setTimestamp();
-
-    const sentReply = await message.reply({
-      embeds: [aiEmbed],
-      allowedMentions: { repliedUser: false },
-    }).catch((err) => {
-      logger.error(`Failed to send FAQ AI reply in #${message.channel.name}: ${err.message}`);
-      return null;
-    });
-
-    if (sentReply) {
-      setTimeout(() => {
-        sentReply.delete().catch(() => {});
-      }, FAQ_AI_AUTO_DELETE_MS);
-    }
-
-    return true;
-  } catch (error) {
-    logger.error('Error handling dedicated FAQ channel AI:', error);
     return false;
   }
 }
