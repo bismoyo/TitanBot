@@ -11,9 +11,10 @@ import { getTicketPermissionContext } from '../utils/ticket/ticketPermissions.js
 import { PRIORITY_MAP } from '../utils/helpers.js';
 
 const TICKET_TYPES = {
-  donation: { label: 'Donation', emoji: '💎' },
-  bug: { label: 'Bug Reports', emoji: '🐛' },
-  cheat: { label: 'Cheat Reports', emoji: '🚨' },
+  donation: { label: 'Donation', emoji: '💎', note: 'Verifikasi pembayaran & pengiriman item/benefit donasi.' },
+  bug: { label: 'Bug Reports', emoji: '🐛', note: 'Pengecekan reproduksi bug & langkah perbaikan sistem.' },
+  cheat: { label: 'Cheat Reports', emoji: '🚨', note: 'Investigasi laporan pelanggaran & bukti terkait.' },
+  support: { label: 'Support', emoji: '🎫', note: 'Penanganan kendala umum oleh tim staf.' },
 };
 
 function escapeHtml(text) {
@@ -24,6 +25,53 @@ function escapeHtml(text) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+function getTicketCategoryInfo(channel, customId = '') {
+  const raw = `${channel?.name || ''} ${customId}`.toLowerCase();
+  if (raw.includes('donation')) return TICKET_TYPES.donation;
+  if (raw.includes('bug')) return TICKET_TYPES.bug;
+  if (raw.includes('cheat')) return TICKET_TYPES.cheat;
+  return TICKET_TYPES.support;
+}
+
+function buildTicketNotificationEmbed({ action, channel, actor, categoryInfo, extraText = '' }) {
+  const isClaim = action === 'claim';
+  const title = isClaim
+    ? `${categoryInfo.emoji} Ticket Claimed — ${categoryInfo.label}`
+    : `${categoryInfo.emoji} Ticket Closed — ${categoryInfo.label}`;
+
+  const description = isClaim
+    ? [
+        `Tiket **${categoryInfo.label}** telah di-claim oleh ${actor}.`,
+        `**Channel:** ${channel}`,
+        `**Keterangan:** ${categoryInfo.note}`,
+        extraText ? `**Catatan:** ${extraText}` : null,
+      ].filter(Boolean).join('\n')
+    : [
+        `Tiket **${categoryInfo.label}** telah ditutup oleh ${actor}.`,
+        `**Channel:** #${channel?.name || 'ticket'}`,
+        `**Keterangan:** ${categoryInfo.note}`,
+        extraText ? `**Alasan / Keterangan:** ${extraText}` : null,
+      ].filter(Boolean).join('\n');
+
+  return createEmbed({
+    title,
+    description,
+    color: isClaim ? 0x2ecc71 : 0xe74c3c,
+  });
+}
+
+async function sendTicketOwnerDm(interaction, ticketData, embed) {
+  const ownerId = ticketData?.userId || ticketData?.creatorId || ticketData?.ownerId;
+  if (!ownerId || ownerId === interaction.user.id) return;
+
+  const targetUser = await interaction.client.users.fetch(ownerId).catch(() => null);
+  if (!targetUser) return;
+
+  await targetUser.send({ embeds: [embed] }).catch(() => {
+    logger.warn('Could not send ticket DM to user', { userId: ownerId, channelId: interaction.channelId });
+  });
 }
 
 async function ensureGuildContext(interaction) {
@@ -314,16 +362,25 @@ const closeTicketModalHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      await assertTicketPermission(interaction, client, 'close this ticket', { allowTicketCreator: true }, 2000);
+      const context = await assertTicketPermission(interaction, client, 'close this ticket', { allowTicketCreator: true }, 2000);
 
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
       const providedReason = interaction.fields.getTextInputValue('reason')?.trim();
       const reason = providedReason || 'Closed via ticket button without a specific reason.';
+      const categoryInfo = getTicketCategoryInfo(interaction.channel, interaction.customId);
+      const feedbackEmbed = buildTicketNotificationEmbed({
+        action: 'close',
+        channel: interaction.channel,
+        actor: interaction.user,
+        categoryInfo,
+        extraText: reason,
+      });
 
+      await sendTicketOwnerDm(interaction, context.ticketData, feedbackEmbed);
       await closeTicket(interaction.channel, interaction.user, reason);
-      await interaction.editReply({ embeds: [successEmbed('Ticket Closed', 'This ticket has been closed.')] });
+      await interaction.editReply({ embeds: [feedbackEmbed] });
     } catch (error) {
       logger.error('Error submitting close ticket modal:', error);
       if (!interaction.replied && !interaction.deferred) {
@@ -341,13 +398,23 @@ const claimTicketHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      await assertTicketPermission(interaction, client, 'claim tickets', {}, 2000);
+      const context = await assertTicketPermission(interaction, client, 'claim tickets', {}, 2000);
 
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
       await claimTicket(interaction.channel, interaction.user);
-      await interaction.editReply({ embeds: [successEmbed('Ticket Claimed', 'You have claimed this ticket.')] });
+
+      const categoryInfo = getTicketCategoryInfo(interaction.channel, interaction.customId);
+      const feedbackEmbed = buildTicketNotificationEmbed({
+        action: 'claim',
+        channel: interaction.channel,
+        actor: interaction.user,
+        categoryInfo,
+      });
+
+      await sendTicketOwnerDm(interaction, context.ticketData, feedbackEmbed);
+      await interaction.editReply({ embeds: [feedbackEmbed] });
     } catch (error) {
       logger.error('Error claiming ticket:', error);
       if (!interaction.replied && !interaction.deferred) {
@@ -384,100 +451,6 @@ const priorityTicketHandler = {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while updating the priority.' });
       } else if (interaction.deferred) {
         await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'An error occurred while updating the priority.' });
-      }
-    }
-  }
-};
-
-const pinTicketHandler = {
-  name: 'ticket_pin',
-  async execute(interaction, client) {
-    try {
-      if (!(await ensureGuildContext(interaction))) return;
-
-      await assertTicketPermission(interaction, client, 'pin tickets', {}, 2000);
-
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
-
-      const channel = interaction.channel;
-      const category = channel.parent;
-
-      if (!category) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'This ticket is not in a category.' });
-        return;
-      }
-
-      const hasPingEmoji = channel.name.startsWith('📌');
-
-      if (hasPingEmoji) {
-        const newName = channel.name.replace(/^📌\s*/, '');
-        await channel.edit({
-          name: newName,
-          position: 999
-        });
-
-        await interaction.editReply({
-          embeds: [createEmbed({
-            title: '📌 Ticket Unpinned',
-            description: 'This ticket has been unpinned and moved back to normal position.',
-            color: 0x95A5A6
-          })],
-          flags: MessageFlags.Ephemeral
-        });
-
-        logger.info('Ticket unpinned', {
-          guildId: interaction.guildId,
-          channelId: channel.id,
-          channelName: newName,
-          userId: interaction.user.id
-        });
-      } else {
-        const pinnedName = `📌 ${channel.name}`;
-        await channel.edit({
-          name: pinnedName,
-          position: 0
-        });
-
-        await interaction.editReply({
-          embeds: [createEmbed({
-            title: '📌 Ticket Pinned',
-            description: 'This ticket has been pinned to the top of the category.',
-            color: 0x3498db
-          })],
-          flags: MessageFlags.Ephemeral
-        });
-
-        logger.info('Ticket pinned', {
-          guildId: interaction.guildId,
-          channelId: channel.id,
-          channelName: pinnedName,
-          userId: interaction.user.id
-        });
-      }
-
-      await logTicketEvent({
-        client: interaction.client,
-        guildId: interaction.guildId,
-        event: {
-          type: hasPingEmoji ? 'unpin' : 'pin',
-          ticketId: channel.id,
-          ticketNumber: channel.name.replace(/[^0-9]/g, ''),
-          userId: interaction.user.id,
-          executorId: interaction.user.id,
-          metadata: {
-            isPinned: !hasPingEmoji,
-            newChannelName: hasPingEmoji ? channel.name.replace(/^📌\s*/, '') : `📌 ${channel.name}`
-          }
-        }
-      });
-
-    } catch (error) {
-      logger.error('Error pinning/unpinning ticket:', error);
-      if (!interaction.replied && !interaction.deferred) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to pin/unpin the ticket.' });
-      } else if (interaction.deferred) {
-        await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to pin/unpin the ticket.' });
       }
     }
   }
@@ -569,7 +542,6 @@ export {
   closeTicketHandler,
   claimTicketHandler,
   priorityTicketHandler,
-  pinTicketHandler,
   unclaimTicketHandler,
   reopenTicketHandler,
   deleteTicketHandler
