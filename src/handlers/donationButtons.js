@@ -1258,13 +1258,13 @@ const donationOrderCompleteHandler = {
 
       clearInvoiceExpiryTimer(interaction.channelId);
 
-      // 1. Langsung update UI embed & matikan tombol supaya tidak terlihat loading/stuck
+      // 1. Update embed utama & matikan tombol
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
         const completedEmbed = applyServerBranding(
           createEmbed({
             title: 'Donasi Selesai Dikirim',
-            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Staff: SELESAI** oleh ${interaction.user}. Tiket akan dihapus otomatis dalam beberapa detik.`,
+            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Staff: SELESAI** oleh ${interaction.user}.`,
             color: '#57F287',
             fields: oldEmbed.fields,
           }),
@@ -1278,7 +1278,22 @@ const donationOrderCompleteHandler = {
         }).catch(() => {});
       }
 
-      // 2. Jalankan DB update, transkrip, dan DM secara paralel
+      // 2. Kirim pesan notifikasi penutupan otomatis 3 detik ke channel
+      const closingEmbed = applyServerBranding(
+        createEmbed({
+          title: '✅ Donasi Selesai',
+          description: `Pesanan telah diselesaikan oleh ${interaction.user}.\nTranskrip & ringkasan telah dikirim ke DM.\n\n**Tiket ini akan tertutup otomatis dalam 3 detik...**`,
+          color: '#57F287',
+        }),
+        interaction.guild,
+        '#57F287'
+      );
+
+      await interaction.channel?.send({
+        embeds: [closingEmbed],
+      }).catch(() => {});
+
+      // 3. Simpan DB, buat transkrip, & kirim DM secara paralel
       const saveDbPromise = getDonationTicketData(interaction.guildId, interaction.channelId)
         .then((ticketData) => {
           if (!ticketData) return;
@@ -1303,12 +1318,14 @@ const donationOrderCompleteHandler = {
 
       await Promise.allSettled([saveDbPromise, closeAndDmPromise]);
 
-      // 3. Hapus channel tiket (dengan fallback langsung channel.delete jika helper gagal)
-      try {
-        await deleteDonationTicket(interaction.channel, interaction.member);
-      } catch {
-        await interaction.channel?.delete('Donation completed').catch(() => {});
-      }
+      // 4. Tunggu 3 detik lalu hapus channel tiket
+      setTimeout(async () => {
+        try {
+          await deleteDonationTicket(interaction.channel, interaction.member);
+        } catch {
+          await interaction.channel?.delete('Donation completed').catch(() => {});
+        }
+      }, 3000);
     } catch (error) {
       logger.error('Error completing donation order:', error);
       await interaction.followUp({
