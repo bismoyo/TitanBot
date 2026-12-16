@@ -27,9 +27,8 @@ import {
 
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
 const MESSAGE_XP_RATE_LIMIT_WINDOW_MS = 10000;
-const PUBLIC_AI_RATE_LIMIT_ATTEMPTS = 1;
-const PUBLIC_AI_RATE_LIMIT_WINDOW_MS = 25000; // Cooldown 25 detik per user di channel publik
-const PUBLIC_AI_AUTO_DELETE_MS = 25000; // Auto-delete 25 detik di Global Chat / channel non-FAQ
+const FAQ_AI_RATE_LIMIT_ATTEMPTS = 1;
+const FAQ_AI_RATE_LIMIT_WINDOW_MS = 15000; // Cooldown 15 detik per user khusus di channel FAQ
 
 export default {
   name: Events.MessageCreate,
@@ -48,7 +47,7 @@ export default {
       if (!prefixHandled) {
         const ticketAiHandled = await handleTicketAiFollowUp(message);
         if (!ticketAiHandled) {
-          await handlePublicChannelAi(message, client);
+          await handleDedicatedFaqChannelAi(message, client);
         }
       }
 
@@ -111,41 +110,15 @@ async function handleTicketAiFollowUp(message) {
   }
 }
 
-async function handlePublicChannelAi(message, client) {
+async function handleDedicatedFaqChannelAi(message, client) {
   try {
     const aiChannelIds = getConfiguredAiChannelIds();
-    const isDedicatedAiChannel = aiChannelIds.has(message.channel.id);
-
-    const botId = client.user?.id;
-    const botMember = message.guild.members.me || await message.guild.members.fetchMe().catch(() => null);
-    const botRoleId = botMember?.roles?.botRole?.id || null;
-
-    const isUserMention = Boolean(
-      botId &&
-      !message.mentions.everyone &&
-      message.mentions.users?.has(botId)
-    );
-    const isBotRoleMention = Boolean(
-      botRoleId &&
-      !message.mentions.everyone &&
-      message.mentions.roles?.has(botRoleId)
-    );
-    const isDirectMention = isUserMention || isBotRoleMention;
-
-    let isReplyToBot = false;
-    if (!isDedicatedAiChannel && !isDirectMention && message.reference?.messageId && botId) {
-      const refMsg = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
-      isReplyToBot = refMsg?.author?.id === botId;
-    }
-
-    if (!isDedicatedAiChannel && !isDirectMention && !isReplyToBot) {
+    // Hanya aktif jika channel terdaftar secara eksplisit di AI_CHAT_CHANNEL_IDS (world/global chat diabaikan)
+    if (!aiChannelIds.has(message.channel.id)) {
       return false;
     }
 
     if (!message.content || message.content.trim().length === 0) {
-      logger.warn(
-        `Public AI triggered in #${message.channel.name} by ${message.author.tag}, but message.content is empty.`
-      );
       return false;
     }
 
@@ -155,75 +128,56 @@ async function handlePublicChannelAi(message, client) {
       return false;
     }
 
+    const botId = client.user?.id;
     let cleanQuestion = message.content;
     if (botId) {
       cleanQuestion = cleanQuestion.replace(new RegExp(`<@!?${botId}>`, 'g'), '');
     }
-    if (botRoleId) {
-      cleanQuestion = cleanQuestion.replace(new RegExp(`<@&${botRoleId}>`, 'g'), '');
-    }
     cleanQuestion = cleanQuestion.trim();
 
     if (!cleanQuestion) {
-      logger.info(`Public AI skipped in #${message.channel.name}: empty question after removing mention.`);
       return false;
     }
 
-    const rateLimitKey = `public-ai:${message.guild.id}:${message.author.id}`;
-    const canAsk = await checkRateLimit(rateLimitKey, PUBLIC_AI_RATE_LIMIT_ATTEMPTS, PUBLIC_AI_RATE_LIMIT_WINDOW_MS);
+    const rateLimitKey = `faq-ai:${message.guild.id}:${message.author.id}`;
+    const canAsk = await checkRateLimit(rateLimitKey, FAQ_AI_RATE_LIMIT_ATTEMPTS, FAQ_AI_RATE_LIMIT_WINDOW_MS);
     if (!canAsk) {
-      logger.info(`Public AI cooldown active for ${message.author.tag} in #${message.channel.name}`);
       return false;
     }
 
-    logger.info(`Public AI generating reply in #${message.channel.name} for ${message.author.tag}: "${cleanQuestion.slice(0, 80)}"`);
     await message.channel.sendTyping().catch(() => {});
 
     const aiReply = await generateChannelChatReply({
       message,
       cleanQuestion,
-      isDedicatedAiChannel,
+      isDedicatedAiChannel: true,
     });
 
     if (!aiReply) {
       return false;
     }
 
-    const guildName = message.guild.name || 'RF Online : Absolute Zero';
-    const deleteAtSeconds = Math.floor((Date.now() + PUBLIC_AI_AUTO_DELETE_MS) / 1000);
-    const embedDescription = isDedicatedAiChannel
-      ? aiReply
-      : `${aiReply}\n\n⏳ *Pesan ini akan ditutup otomatis <t:${deleteAtSeconds}:R>.*`;
-
     const aiEmbed = createEmbed({
-      title: isDedicatedAiChannel ? '🤖 AI FAQ & Server Assistant' : '🤖 Absolute Zero AI',
-      description: embedDescription,
+      title: '🤖 AI FAQ & Server Assistant',
+      description: aiReply,
       color: 0x3498db,
     })
       .setFooter({
-        text: guildName,
+        text: message.guild.name || 'RF Online : Absolute Zero',
         iconURL: message.guild.iconURL() || undefined,
       })
       .setTimestamp();
 
-    const sentReply = await message.reply({
+    await message.reply({
       embeds: [aiEmbed],
       allowedMentions: { repliedUser: false },
     }).catch((err) => {
-      logger.error(`Failed to send public AI reply in #${message.channel.name}: ${err.message}`);
-      return null;
+      logger.error(`Failed to send FAQ AI reply in #${message.channel.name}: ${err.message}`);
     });
-
-    // Auto-delete 25 detik khusus di Global Chat / channel publik biasa (permanen di channel FAQ/tiket)
-    if (sentReply && !isDedicatedAiChannel) {
-      setTimeout(() => {
-        sentReply.delete().catch(() => {});
-      }, PUBLIC_AI_AUTO_DELETE_MS);
-    }
 
     return true;
   } catch (error) {
-    logger.error('Error handling public channel AI:', error);
+    logger.error('Error handling dedicated FAQ channel AI:', error);
     return false;
   }
 }
