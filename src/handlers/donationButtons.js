@@ -29,8 +29,8 @@ import { getDonationPermissionContext } from '../utils/ticket/donationPermission
 import { getDonationTicketData, saveDonationTicketData } from '../utils/database.js';
 import { generatePayoraQris, getPayoraQrisStatus, isPayoraPaidStatus } from '../services/payoraService.js';
 
-const PAYPAL_TARGET = 'admin@domain-kamu.com'; // Ganti dengan email atau @paypal.me resmi kamu
-const INVOICE_TIMEOUT_MS = 15 * 60 * 1000; // 15 menit
+const PAYPAL_TARGET = 'admin@your-domain.com'; // Replace with your official PayPal email or @paypal.me
+const INVOICE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes
 
 const STATUS_LIGHTS = {
   unpaid: '🔴',
@@ -78,15 +78,15 @@ function scheduleInvoiceExpiryTimer({ client, guild, channel, message, user, old
 
       if (message && oldEmbed) {
         const updatedFields = (oldEmbed.fields || []).map((f) =>
-          f.name === 'Pembayaran'
-            ? { name: 'Pembayaran', value: 'EXPIRED - Payment time limit exceeded', inline: false }
+          f.name === 'Payment Status' || f.name === 'Pembayaran'
+            ? { name: 'Payment Status', value: 'EXPIRED - Payment time limit exceeded', inline: false }
             : f
         );
 
         const expiredEmbed = applyServerBranding(
           createEmbed({
             title: 'Invoice Expired',
-            description: `${oldEmbed.description || `Hello ${user}`}\n\nWaktu pembayaran telah habis. Invoice otomatis dibatalkan dan tiket akan dihapus.`,
+            description: `${oldEmbed.description || `Hello ${user}`}\n\nThe payment time limit has expired. This invoice has been automatically cancelled and the ticket will be deleted.`,
             color: '#ED4245',
             fields: updatedFields,
           }),
@@ -96,6 +96,8 @@ function scheduleInvoiceExpiryTimer({ client, guild, channel, message, user, old
 
         await message.edit({
           embeds: [expiredEmbed],
+          files: [],
+          attachments: [],
           components: [],
         }).catch(() => {});
       }
@@ -161,6 +163,13 @@ async function setChannelStatusLight(channel, stage) {
   });
 }
 
+function formatCompletedTicketName(channelName = '') {
+  const cleanedName = String(channelName)
+    .replace(/^(🔴|🟢|🟡|✅|📌)[\s-]*/u, '')
+    .trim();
+  return `✅-${cleanedName || 'donation'}`;
+}
+
 async function captureChannelTranscript(channel, guild) {
   if (!channel?.messages?.fetch) return null;
 
@@ -170,16 +179,16 @@ async function captureChannelTranscript(channel, guild) {
   const messages = [...fetched.values()].reverse();
   const lines = [
     '====================================================',
-    'TRANSCRIPT DONATION TICKET',
+    'DONATION TICKET TRANSCRIPT',
     `Server  : ${guild?.name || 'RF Online : Absolute Zero'}`,
     `Channel : #${channel.name} (${channel.id})`,
-    `Exported: ${new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`,
+    `Exported: ${new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })} WIB`,
     '====================================================',
     '',
   ];
 
   for (const msg of messages) {
-    const time = msg.createdAt.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
+    const time = msg.createdAt.toLocaleString('en-US', { timeZone: 'Asia/Jakarta' });
     const author = `${msg.author?.tag || 'Unknown'} (${msg.author?.id || '-'})`;
     lines.push(`[${time}] ${author}:`);
     if (msg.content) {
@@ -243,9 +252,9 @@ function extractFieldValue(embed, fieldName, fallback = '-') {
 
   const desc = embed?.description || '';
   const aliasMap = {
-    'Package / Total': ['Paket / Nominal', 'Produk / Paket', 'Package / Total'],
+    'Package / Total': ['Package / Amount', 'Package / Total', 'Paket / Nominal', 'Produk / Paket'],
     'In-Game Name / ID': ['In-Game Name / ID'],
-    'Notes': ['Catatan', 'Notes'],
+    'Notes': ['Notes', 'Catatan'],
   };
   const labels = aliasMap[fieldName] || [fieldName];
 
@@ -354,11 +363,11 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
   const baseAmount = parseAmountNumber(packageText);
   const adminFee = 0;
 
-  let totalTagihanText = packageText;
+  let totalAmountText = packageText;
   if (isQris && payoraInfo.apiTotal) {
-    totalTagihanText = formatIdr(payoraInfo.apiTotal);
+    totalAmountText = formatIdr(payoraInfo.apiTotal);
   } else if (baseAmount !== null) {
-    totalTagihanText = formatIdr(baseAmount + adminFee);
+    totalAmountText = formatIdr(baseAmount + adminFee);
   }
 
   const deadlineUnix = expiresAtUnix || Math.floor((Date.now() + INVOICE_TIMEOUT_MS) / 1000);
@@ -366,37 +375,37 @@ function buildPaymentInvoiceEmbed({ interaction, oldEmbed, methodKey, payoraData
   const instructionText = isQris
     ? [
         hasQrAttachment
-          ? 'Scan QRIS di bawah dan bayar sesuai **Total tagihan**.'
-          : 'Silakan bayar sesuai **Total tagihan**.',
+          ? 'Scan the QRIS code below and pay the exact **Total Amount**.'
+          : 'Please pay the exact **Total Amount**.',
         '',
-        'Setelah membayar, klik **Cek Pembayaran** untuk verifikasi otomatis lewat PayOra.',
+        'After completing payment, click **Check Payment** for automatic verification via PayOra.',
       ].join('\n')
-    : `Kirim pembayaran ke PayPal **\`${PAYPAL_TARGET}\`** sesuai nominal **${packageText}** dengan catatan Order ID \`${orderId}\`, lalu klik **Confirm Donation**.`;
+    : `Send payment to PayPal **\`${PAYPAL_TARGET}\`** for **${packageText}** with Order ID \`${orderId}\` in the note, then click **Confirm Donation**.`;
 
   const invoiceEmbed = applyServerBranding(createEmbed({
-    title: 'Menunggu pembayaran',
+    title: 'Awaiting Payment',
     description: [
       `**Order ID / Trx ID:** \`${orderId}\``,
       '',
-      '**Hello**',
+      '**Donor**',
       `${interaction.user}`,
       '',
-      '**Produk / Paket**',
-      `${packageText}${notes && notes !== '-' ? `\n*Catatan:* ${notes}` : ''}`,
+      '**Package / Item**',
+      `${packageText}${notes && notes !== '-' ? `\n*Notes:* ${notes}` : ''}`,
     ].join('\n'),
     color: '#FEE75C',
     fields: [
-      { name: 'Metode pembayaran', value: paymentLabel, inline: true },
-      { name: 'Biaya pembayaran', value: formatIdr(adminFee), inline: true },
-      { name: 'Total tagihan', value: `**${totalTagihanText}**`, inline: true },
-      { name: `${paymentLabel} berlaku sampai`, value: `<t:${deadlineUnix}:F> (<t:${deadlineUnix}:R>)`, inline: false },
+      { name: 'Payment Method', value: paymentLabel, inline: true },
+      { name: 'Payment Fee', value: formatIdr(adminFee), inline: true },
+      { name: 'Total Amount', value: `**${totalAmountText}**`, inline: true },
+      { name: `${paymentLabel} Valid Until`, value: `<t:${deadlineUnix}:F> (<t:${deadlineUnix}:R>)`, inline: false },
       {
-        name: 'Pembayaran',
+        name: 'Payment Status',
         value: isQris ? 'PayOra QRIS - PENDING' : 'PayPal - PENDING',
         inline: false,
       },
       {
-        name: 'Petunjuk pembayaran',
+        name: 'Payment Instructions',
         value: instructionText,
         inline: false,
       },
@@ -468,11 +477,11 @@ function buildWelcomeActionRow({ formSubmitted = false, orderConfirmed = false }
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('donation_open_form')
-      .setLabel(formSubmitted ? 'Edit Formulir' : 'Fill Donation Form')
+      .setLabel(formSubmitted ? 'Edit Form' : 'Fill Donation Form')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId('donation_confirm_order')
-      .setLabel('Konfirmasi')
+      .setLabel('Confirm')
       .setStyle(ButtonStyle.Success)
       .setDisabled(!formSubmitted || orderConfirmed),
     new ButtonBuilder()
@@ -495,7 +504,7 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`donation_open_form:${welcomeMessageId}`)
-      .setLabel('Edit Formulir')
+      .setLabel('Edit Form')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`donation_cancel_invoice:${welcomeMessageId}`)
@@ -511,7 +520,7 @@ function buildConfirmDonationRow(welcomeMessageId = '', { showCheckPayment = fal
     buttons.push(
       new ButtonBuilder()
         .setCustomId('donation_check_payment')
-        .setLabel('Cek Pembayaran')
+        .setLabel('Check Payment')
         .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
         .setCustomId('donation_check_payment:dev')
@@ -541,12 +550,12 @@ function buildStaffProcessRow({ claimed = false, completed = false } = {}) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('donation_order_claim')
-      .setLabel('Staff: PROSES')
+      .setLabel('Staff: PROCESS')
       .setStyle(ButtonStyle.Primary)
       .setDisabled(claimed || completed),
     new ButtonBuilder()
       .setCustomId('donation_order_complete')
-      .setLabel('Staff: SELESAI')
+      .setLabel('Staff: COMPLETE')
       .setStyle(ButtonStyle.Success)
       .setDisabled(!claimed || completed),
   );
@@ -599,7 +608,7 @@ const createDonationHandler = {
             '',
             '1. Read **Terms & Conditions**, then press **I Agree**.',
             '2. Press **Fill Donation Form** and complete the required details.',
-            '3. Press **Konfirmasi** to continue to payment.',
+            '3. Press **Confirm** to continue to payment.',
           ].join('\n'),
           color: '#57F287',
         }), interaction.guild, '#57F287');
@@ -721,7 +730,7 @@ const openDonationFormHandler = {
 
       if (!isEditFlow && !hasAgreedDonationTerms(welcomeMessageId, interaction.channelId)) {
         await interaction.reply({
-          content: 'Please Read Terms & Conditions, then press **I Agree**.',
+          content: 'Please read **Terms & Conditions**, then press **I Agree**.',
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -803,15 +812,15 @@ const donationFormModalHandler = {
       await setChannelStatusLight(interaction.channel, 'unpaid');
 
       const orderSummaryEmbed = applyServerBranding(createEmbed({
-        title: '📋 Formulir pesanan diterima',
+        title: '📋 Donation Form Received',
         description: [
-          '**Pembeli**',
+          '**Donor**',
           `${interaction.user}`,
           '**In-Game Name / ID**',
           `${ign}`,
-          '**Paket / Nominal**',
+          '**Package / Amount**',
           `${packageAmount}`,
-          '**Catatan**',
+          '**Notes**',
           `${notes}`,
         ].join('\n'),
         color: '#FEE75C',
@@ -819,27 +828,27 @@ const donationFormModalHandler = {
 
       const recentMessages = await interaction.channel.messages.fetch({ limit: 15 }).catch(() => null);
       const existingSummaryMsg = recentMessages?.find((m) =>
-        m.embeds?.[0]?.description?.includes('**Pembeli**') &&
-        m.embeds?.[0]?.description?.includes('**Paket / Nominal**')
+        (m.embeds?.[0]?.description?.includes('**Donor**') || m.embeds?.[0]?.description?.includes('**Pembeli**')) &&
+        (m.embeds?.[0]?.description?.includes('**Package / Amount**') || m.embeds?.[0]?.description?.includes('**Paket / Nominal**'))
       );
       const existingPaymentMsg = recentMessages?.find((m) =>
-        m.embeds?.[0]?.title?.includes('Pilih Metode Pembayaran')
+        m.embeds?.[0]?.title?.includes('Select Payment Method') || m.embeds?.[0]?.title?.includes('Pilih Metode Pembayaran')
       );
 
       let sentSummaryMsg = existingSummaryMsg;
       if (existingPaymentMsg) {
         const updatedChooseEmbed = applyServerBranding(createEmbed({
-          title: '💳 Pilih Metode Pembayaran',
+          title: '💳 Select Payment Method',
           description: [
-            `Halo ${interaction.user}, pesanan kamu telah diperbarui!`,
+            `Hello ${interaction.user}, your order details have been updated!`,
             '',
             `**In-Game Name / ID:** \`${ign}\``,
-            `**Paket / Nominal:** \`${packageAmount}\``,
-            `**Catatan:** ${notes}`,
+            `**Package / Amount:** \`${packageAmount}\``,
+            `**Notes:** ${notes}`,
             '',
-            'Silakan pilih metode pembayaran yang tersedia di bawah ini untuk melanjutkan ke proses invoice:',
-            '• **QRIS** — Pembayaran instan & verifikasi otomatis',
-            '• **PayPal** — Pembayaran internasional',
+            'Please choose an available payment method below to generate your invoice:',
+            '• **QRIS** — Instant payment & automatic verification',
+            '• **PayPal** — International payment',
           ].join('\n'),
           color: '#57F287',
         }), interaction.guild, '#57F287');
@@ -908,7 +917,7 @@ const donationSelectPaymentHandler = {
         if (!numericAmount) {
           await replyUserError(interaction, {
             type: ErrorTypes.VALIDATION,
-            message: 'Nominal pada **Paket / Nominal** belum terbaca sebagai angka. Klik **Edit Formulir** dan sertakan nominal angka (contoh: `50000`).',
+            message: 'Could not read a valid numeric amount from **Package / Amount**. Please click **Edit Form** and include a numeric amount (e.g. `50000`).',
           });
           return;
         }
@@ -985,7 +994,7 @@ const donationSelectPaymentHandler = {
             applyServerBranding(
               createEmbed({
                 title: 'Payment Generation Failed',
-                description: `Gagal membuat transaksi pembayaran: ${error.message}`,
+                description: `Failed to generate payment transaction: ${error.message}`,
                 color: '#ED4245',
               }),
               interaction.guild,
@@ -1022,7 +1031,7 @@ const donationCheckPaymentHandler = {
             applyServerBranding(
               createEmbed({
                 title: 'Transaction Not Found',
-                description: 'ID transaksi PayOra tidak ditemukan pada tiket ini. Silakan klik tombol **QRIS** lagi untuk membuat invoice baru.',
+                description: 'PayOra transaction ID was not found for this ticket. Please click **QRIS** again to generate a new invoice.',
                 color: '#ED4245',
               }),
               interaction.guild,
@@ -1047,8 +1056,8 @@ const donationCheckPaymentHandler = {
             embeds: [
               applyServerBranding(
                 createEmbed({
-                  title: 'Pembayaran Belum Diterima',
-                  description: `Status transaksi \`${transactionId}\` saat ini masih **${currentStatus}**. Silakan selesaikan pembayaran lalu klik **Cek Pembayaran** kembali.`,
+                  title: 'Payment Not Received Yet',
+                  description: `Transaction \`${transactionId}\` is currently still **${currentStatus}**. Please complete your payment and click **Check Payment** again.`,
                   color: '#FEE75C',
                 }),
                 interaction.guild,
@@ -1079,15 +1088,15 @@ const donationCheckPaymentHandler = {
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
         const updatedFields = oldEmbed.fields.map((f) =>
-          f.name === 'Pembayaran'
-            ? { name: 'Pembayaran', value: `PayOra QRIS - PAID (${transactionId})`, inline: false }
+          f.name === 'Payment Status' || f.name === 'Pembayaran'
+            ? { name: 'Payment Status', value: `PayOra QRIS - PAID (${transactionId})`, inline: false }
             : f
         );
 
         const paidEmbed = applyServerBranding(
           createEmbed({
-            title: 'Pembayaran Diterima — Menunggu Diproses Staff',
-            description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nPembayaran QRIS telah terverifikasi. Tiket dibiarkan terbuka; staf silakan klik **Staff: PROSES** untuk memproses lalu **Staff: SELESAI** setelah donasi dikirim.`,
+            title: 'Payment Received — Awaiting Staff Processing',
+            description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nQRIS payment has been verified. Staff: please click **Staff: PROCESS** to begin fulfillment and **Staff: COMPLETE** once the donation has been delivered.`,
             color: '#57F287',
             fields: updatedFields,
           }),
@@ -1097,6 +1106,8 @@ const donationCheckPaymentHandler = {
 
         await interaction.message.edit({
           embeds: [paidEmbed],
+          files: [],
+          attachments: [],
           components: [buildStaffProcessRow({ claimed: false, completed: false })],
         }).catch(() => {});
       }
@@ -1104,7 +1115,7 @@ const donationCheckPaymentHandler = {
       const config = await getGuildConfig(client, interaction.guildId).catch(() => ({}));
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}Pembayaran QRIS untuk ${interaction.user} (\`${transactionId}\`) sudah **LUNAS**. Silakan tunggu staff untuk mulai memproses donasi.`,
+        content: `${staffMention}QRIS payment for ${interaction.user} (\`${transactionId}\`) is **PAID**. Please wait for staff to process your donation.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
@@ -1113,7 +1124,7 @@ const donationCheckPaymentHandler = {
       await safeSendInteractionReply(interaction, {
         embeds: [
           applyServerBranding(
-            successEmbed('Pembayaran Terverifikasi', `Transaksi \`${transactionId}\` sudah **LUNAS**. Silakan tunggu staff untuk mulai memproses donasi.`),
+            successEmbed('Payment Verified', `Transaction \`${transactionId}\` is **PAID**. Please wait for staff to process your donation.`),
             interaction.guild,
             '#57F287'
           ),
@@ -1125,8 +1136,8 @@ const donationCheckPaymentHandler = {
         embeds: [
           applyServerBranding(
             createEmbed({
-              title: 'Gagal Mengecek Pembayaran',
-              description: error.userMessage || error.message || 'Gagal mengecek status pembayaran.',
+              title: 'Payment Verification Failed',
+              description: error.userMessage || error.message || 'Failed to check payment status.',
               color: '#ED4245',
             }),
             interaction.guild,
@@ -1181,8 +1192,8 @@ const donationOrderClaimHandler = {
       if (oldEmbed && interaction.message) {
         const updatedEmbed = applyServerBranding(
           createEmbed({
-            title: 'Donasi Sedang Diproses',
-            description: `${oldEmbed.description || ''}\n\nSedang diproses oleh ${interaction.user} (**ON PROCESS**). Klik **Staff: SELESAI** setelah donasi dikirim.`,
+            title: 'Donation In Progress',
+            description: `${oldEmbed.description || ''}\n\nCurrently being processed by ${interaction.user} (**IN PROGRESS**). Click **Staff: COMPLETE** after delivering the donation.`,
             color: '#FEE75C',
             fields: oldEmbed.fields,
           }),
@@ -1203,13 +1214,13 @@ const donationOrderClaimHandler = {
       setChannelStatusLight(interaction.channel, 'claimed').catch(() => {});
 
       await interaction.channel?.send({
-        content: `Donasi sedang diproses (**ON PROCESS**) oleh ${interaction.user}.`,
+        content: `Donation is currently being processed (**IN PROGRESS**) by ${interaction.user}.`,
       }).catch(() => {});
 
       await interaction.followUp({
         embeds: [
           applyServerBranding(
-            successEmbed('Order Diproses', 'Kamu telah mengambil proses donasi ini (**ON PROCESS**). Tombol **Staff: SELESAI** sekarang aktif.'),
+            successEmbed('Order Claimed', 'You have claimed this donation order (**IN PROGRESS**). The **Staff: COMPLETE** button is now active.'),
             interaction.guild,
             '#FEE75C'
           ),
@@ -1222,8 +1233,8 @@ const donationOrderClaimHandler = {
         embeds: [
           applyServerBranding(
             createEmbed({
-              title: 'Gagal Memproses Donasi',
-              description: error.userMessage || error.message || 'Terjadi kesalahan saat memproses donasi.',
+              title: 'Failed to Process Donation',
+              description: error.userMessage || error.message || 'An error occurred while claiming the donation.',
               color: '#ED4245',
             }),
             interaction.guild,
@@ -1260,15 +1271,16 @@ const donationOrderCompleteHandler = {
 
       clearInvoiceExpiryTimer(interaction.channelId);
 
-      // 1. Ubah ikon channel jadi centang hijau (✅), update embed utama, & matikan tombol
+      // 1. Update channel status light to green check (✅), update main embed, & disable buttons
       setChannelStatusLight(interaction.channel, 'done').catch(() => {});
+      const completedTicketName = formatCompletedTicketName(interaction.channel.name);
 
       const oldEmbed = interaction.message?.embeds?.[0];
       if (oldEmbed && interaction.message) {
         const completedEmbed = applyServerBranding(
           createEmbed({
-            title: 'Donasi Selesai Dikirim',
-            description: `${oldEmbed.description || ''}\n\nDonasi telah dikirim dan ditandai **Staff: SELESAI** oleh ${interaction.user}.`,
+            title: 'Donation Completed & Delivered',
+            description: `${oldEmbed.description || ''}\n\nDonation has been delivered and marked **Staff: COMPLETE** by ${interaction.user}.`,
             color: '#57F287',
             fields: oldEmbed.fields,
           }),
@@ -1278,11 +1290,13 @@ const donationOrderCompleteHandler = {
 
         await interaction.message.edit({
           embeds: [completedEmbed],
+          files: [],
+          attachments: [],
           components: [buildStaffProcessRow({ claimed: true, completed: true })],
         }).catch(() => {});
       }
 
-      // 2. Simpan DB & simpan transkrip ke memori untuk tombol View Transcript
+      // 2. Save DB & store transcript in memory for the View Transcript button
       const ticketData = await getDonationTicketData(interaction.guildId, interaction.channelId).catch(() => null);
       if (ticketData) {
         ticketData.status = 'closed';
@@ -1301,7 +1315,7 @@ const donationOrderCompleteHandler = {
       const transcriptData = await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
       const transcriptRow = buildTranscriptButtonRow(interaction.channel.id);
 
-      // 3. Kirim DM penutupan (tombol View Transcript saja) & DM Survey Feedback ke donor
+      // 3. Send closing DM (View Transcript button only) & Feedback Survey DM to donor
       const donorId =
         ticketData?.userId ||
         oldEmbed?.description?.match(/<@!?(\d+)>/)?.[1] ||
@@ -1313,13 +1327,13 @@ const donationOrderCompleteHandler = {
           createEmbed({
             title: '💎 Your Donation Ticket Has Been Closed',
             description: [
-              `Your donation ticket **${interaction.channel.name}** has been completed and closed.`,
+              `Your donation ticket **${completedTicketName}** has been completed and closed.`,
               '',
-              `**Status:** Selesai (Done)`,
+              `**Status:** Completed (Done)`,
               `**Completed by:** ${interaction.user.tag}`,
               `**Closed at:** <t:${Math.floor(Date.now() / 1000)}:F>`,
               '',
-              'Thank you for your support! Klik tombol **View Transcript** di bawah untuk melihat atau mengunduh arsip percakapan.',
+              'Thank you for your support! Click the **View Transcript** button below to view or download the conversation archive.',
             ].join('\n'),
             color: '#57F287',
             footer: { text: `Donation Ticket ID: ${ticketData?.id || interaction.channel.id}` },
@@ -1338,7 +1352,7 @@ const donationOrderCompleteHandler = {
         const feedbackEmbed = applyServerBranding(
           createEmbed({
             title: '⭐ How was your donation experience?',
-            description: `We'd love to know how we did with **${interaction.channel.name}**.\nSelect a rating below — it only takes a second!`,
+            description: `We'd love to know how we did with **${completedTicketName}**.\nSelect a rating below — it only takes a second!`,
             color: '#F1C40F',
           }),
           interaction.guild,
@@ -1372,7 +1386,7 @@ const donationOrderCompleteHandler = {
         });
       }
 
-      // 4. Kirim transkrip ke channel log admin jika dikonfigurasi
+      // 4. Send transcript to admin log channel if configured
       if (transcriptData && config?.donationTranscriptChannelId) {
         const transcriptChannel = await client.channels.fetch(config.donationTranscriptChannelId).catch(() => null);
         if (transcriptChannel?.isSendable?.()) {
@@ -1380,17 +1394,17 @@ const donationOrderCompleteHandler = {
             name: transcriptData.fileName,
           });
           await transcriptChannel.send({
-            content: `📄 Transcript tiket **#${interaction.channel.name}** diselesaikan oleh ${interaction.user}`,
+            content: `📄 Transcript for ticket **#${completedTicketName}** completed by ${interaction.user}`,
             files: [logAttachment],
           }).catch(() => {});
         }
       }
 
-      // 5. Kirim notifikasi penutupan 3 detik lalu langsung hapus channel
+      // 5. Send 3-second auto-close notice and delete channel
       const closingEmbed = applyServerBranding(
         createEmbed({
-          title: '✅ Donasi Selesai',
-          description: `Pesanan telah diselesaikan oleh ${interaction.user}.\nTranskrip & ringkasan telah dikirim ke DM.\n\n**Tiket ini akan tertutup otomatis dalam 3 detik...**`,
+          title: '✅ Donation Completed',
+          description: `This order has been completed by ${interaction.user}.\nTranscript & summary have been sent via DM.\n\n**This ticket will automatically close in 3 seconds...**`,
           color: '#57F287',
         }),
         interaction.guild,
@@ -1411,8 +1425,8 @@ const donationOrderCompleteHandler = {
         embeds: [
           applyServerBranding(
             createEmbed({
-              title: 'Gagal Menyelesaikan Donasi',
-              description: error.userMessage || error.message || 'Terjadi kesalahan saat menandai donasi selesai.',
+              title: 'Failed to Complete Donation',
+              description: error.userMessage || error.message || 'An error occurred while marking the donation as complete.',
               color: '#ED4245',
             }),
             interaction.guild,
@@ -1434,7 +1448,7 @@ const donationViewTranscriptHandler = {
 
       if (!stored) {
         await interaction.reply({
-          content: 'Transkrip tidak ditemukan atau bot baru saja restart. Silakan hubungi staf untuk arsip transkrip.',
+          content: 'Transcript not found or the bot was recently restarted. Please contact staff for the transcript archive.',
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -1445,7 +1459,7 @@ const donationViewTranscriptHandler = {
       });
 
       await interaction.reply({
-        content: `📄 Berikut transkrip untuk **#${stored.channelName}**:`,
+        content: `📄 Here is the transcript for **#${stored.channelName}**:`,
         files: [attachment],
         flags: MessageFlags.Ephemeral,
       });
@@ -1467,8 +1481,8 @@ const donationCancelInvoiceHandler = {
 
       if (oldEmbed) {
         const updatedFields = oldEmbed.fields.map((f) =>
-          f.name === 'Pembayaran'
-            ? { name: 'Pembayaran', value: 'CANCELLED - Cancelled by user', inline: false }
+          f.name === 'Payment Status' || f.name === 'Pembayaran'
+            ? { name: 'Payment Status', value: 'CANCELLED - Cancelled by user', inline: false }
             : f
         );
 
@@ -1481,6 +1495,8 @@ const donationCancelInvoiceHandler = {
 
         await interaction.update({
           embeds: [cancelledEmbed],
+          files: [],
+          attachments: [],
           components: [],
         }).catch(() => {});
       } else {
@@ -1510,7 +1526,7 @@ const donationConfirmOrderHandler = {
         row.components?.some((c) => c.customId === 'donation_open_form' || c.customId === 'donation_terms')
       );
 
-      // Tahap 1: User klik tombol hijau "Konfirmasi" pada pesan welcome setelah isi formulir
+      // Stage 1: User clicks green "Confirm" button on welcome message after submitting form
       if (isWelcomeMessage) {
         const cachedForm = submittedDonationForms.get(String(interaction.channelId));
         let summaryMsg = null;
@@ -1522,14 +1538,14 @@ const donationConfirmOrderHandler = {
         if (!summaryMsg) {
           const recentMessages = await interaction.channel?.messages?.fetch({ limit: 20 }).catch(() => null);
           summaryMsg = recentMessages?.find((m) =>
-            m.embeds?.[0]?.description?.includes('**Pembeli**') &&
-            m.embeds?.[0]?.description?.includes('**Paket / Nominal**')
+            (m.embeds?.[0]?.description?.includes('**Donor**') || m.embeds?.[0]?.description?.includes('**Pembeli**')) &&
+            (m.embeds?.[0]?.description?.includes('**Package / Amount**') || m.embeds?.[0]?.description?.includes('**Paket / Nominal**'))
           );
         }
 
         if (!summaryMsg && !cachedForm) {
           await interaction.reply({
-            content: 'Silakan isi **Fill Donation Form** terlebih dahulu sebelum menekan **Konfirmasi**.',
+            content: 'Please complete **Fill Donation Form** first before pressing **Confirm**.',
             flags: MessageFlags.Ephemeral,
           });
           return;
@@ -1541,17 +1557,17 @@ const donationConfirmOrderHandler = {
         const notes = cachedForm?.notes || extractFieldValue(oldSummaryEmbed, 'Notes');
 
         const choosePaymentEmbed = applyServerBranding(createEmbed({
-          title: '💳 Pilih Metode Pembayaran',
+          title: '💳 Select Payment Method',
           description: [
-            `Halo ${interaction.user}, pesanan kamu telah dikonfirmasi!`,
+            `Hello ${interaction.user}, your order has been confirmed!`,
             '',
             `**In-Game Name / ID:** \`${ign}\``,
-            `**Paket / Nominal:** \`${packageAmount}\``,
-            `**Catatan:** ${notes}`,
+            `**Package / Amount:** \`${packageAmount}\``,
+            `**Notes:** ${notes}`,
             '',
-            'Silakan pilih metode pembayaran yang tersedia di bawah ini untuk melanjutkan ke proses invoice:',
-            '• **QRIS** — Pembayaran instan & verifikasi otomatis',
-            '• **PayPal** — Pembayaran internasional',
+            'Please choose an available payment method below to generate your invoice:',
+            '• **QRIS** — Instant payment & automatic verification',
+            '• **PayPal** — International payment',
           ].join('\n'),
           color: '#57F287',
         }), interaction.guild, '#57F287');
@@ -1580,10 +1596,10 @@ const donationConfirmOrderHandler = {
         return;
       }
 
-      // Tahap 2: User klik "Confirm Donation" pada embed invoice pembayaran (khusus PayPal)
+      // Stage 2: User clicks "Confirm Donation" on payment invoice embed (PayPal)
       const oldEmbed = clickedEmbed;
       const paymentField = oldEmbed?.fields?.find(
-        (f) => f.name === 'Metode pembayaran' || f.name === 'Payment Method'
+        (f) => f.name === 'Payment Method' || f.name === 'Metode pembayaran'
       );
 
       if (!paymentField || paymentField.value === 'Not selected yet') {
@@ -1596,7 +1612,7 @@ const donationConfirmOrderHandler = {
 
       if (paymentField.value.toUpperCase().includes('QRIS')) {
         await interaction.reply({
-          content: 'Pembayaran QRIS diverifikasi otomatis. Silakan klik **Cek Pembayaran** setelah melakukan scan & transfer.',
+          content: 'QRIS payments are verified automatically. Please click **Check Payment** after scanning and transferring.',
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -1618,20 +1634,22 @@ const donationConfirmOrderHandler = {
 
       if (oldEmbed) {
         const updatedFields = oldEmbed.fields.map((f) =>
-          f.name === 'Pembayaran'
-            ? { name: 'Pembayaran', value: `${paymentField.value} - CONFIRMED (Waiting for Staff Processing)`, inline: false }
+          f.name === 'Payment Status' || f.name === 'Pembayaran'
+            ? { name: 'Payment Status', value: `${paymentField.value} - CONFIRMED (Awaiting Staff Processing)`, inline: false }
             : f
         );
 
         const confirmedEmbed = applyServerBranding(createEmbed({
-          title: 'Konfirmasi pembayaran dikirim',
-          description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nPembayaran dikonfirmasi. Staf silakan klik **Staff: PROSES** untuk memproses lalu **Staff: SELESAI** setelah donasi dikirim.`,
+          title: 'Payment Confirmation Sent',
+          description: `${oldEmbed.description || `Hello ${interaction.user}`}\n\nPayment confirmed. Staff: please click **Staff: PROCESS** to process and **Staff: COMPLETE** after delivering the donation.`,
           color: '#57F287',
           fields: updatedFields,
         }), interaction.guild, '#57F287');
 
         await interaction.update({
           embeds: [confirmedEmbed],
+          files: [],
+          attachments: [],
           components: [buildStaffProcessRow({ claimed: false, completed: false })],
         }).catch(() => {});
       } else {
@@ -1640,7 +1658,7 @@ const donationConfirmOrderHandler = {
 
       const staffMention = config.donationStaffRoleId ? `<@&${config.donationStaffRoleId}> ` : '';
       await interaction.channel.send({
-        content: `${staffMention}${interaction.user} telah mengonfirmasi pembayaran (${paymentField.value}). Silakan tunggu staff untuk mulai memproses donasi.`,
+        content: `${staffMention}${interaction.user} has confirmed payment (${paymentField.value}). Please wait for staff to process your donation.`,
         allowedMentions: config.donationStaffRoleId
           ? { roles: [config.donationStaffRoleId], users: [interaction.user.id] }
           : { users: [interaction.user.id] },
