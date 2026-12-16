@@ -11,10 +11,10 @@ import { getTicketPermissionContext } from '../utils/ticket/ticketPermissions.js
 import { PRIORITY_MAP } from '../utils/helpers.js';
 
 const TICKET_TYPES = {
-  donation: { label: 'Donation', emoji: '💎', note: 'Verifikasi pembayaran & pengiriman item/benefit donasi.' },
-  bug: { label: 'Bug Reports', emoji: '🐛', note: 'Pengecekan reproduksi bug & langkah perbaikan sistem.' },
-  cheat: { label: 'Cheat Reports', emoji: '🚨', note: 'Investigasi laporan pelanggaran & bukti terkait.' },
-  support: { label: 'Support', emoji: '🎫', note: 'Penanganan kendala umum oleh tim staf.' },
+  donation: { label: 'Donation', emoji: '💎', footerPrefix: 'Donation Ticket ID' },
+  bug: { label: 'Bug Reports', emoji: '🐛', footerPrefix: 'Ticket ID' },
+  cheat: { label: 'Cheat Reports', emoji: '🚨', footerPrefix: 'Ticket ID' },
+  support: { label: 'Support', emoji: '🎫', footerPrefix: 'Ticket ID' },
 };
 
 function escapeHtml(text) {
@@ -43,22 +43,20 @@ function buildTicketNotificationEmbed({ action, channel, actor, categoryInfo, ex
 
   const description = isClaim
     ? [
-        `Tiket **${categoryInfo.label}** telah di-claim oleh ${actor}.`,
+        `Your **${categoryInfo.label}** ticket has been claimed by ${actor}.`,
         `**Channel:** ${channel}`,
-        `**Keterangan:** ${categoryInfo.note}`,
-        extraText ? `**Catatan:** ${extraText}` : null,
+        extraText ? `**Note:** ${extraText}` : null,
       ].filter(Boolean).join('\n')
     : [
-        `Tiket **${categoryInfo.label}** telah ditutup oleh ${actor}.`,
-        `**Channel:** #${channel?.name || 'ticket'}`,
-        `**Keterangan:** ${categoryInfo.note}`,
-        extraText ? `**Alasan / Keterangan:** ${extraText}` : null,
+        `Your **${categoryInfo.label}** ticket (**#${channel?.name || 'ticket'}**) has been closed by ${actor}.`,
+        extraText ? `**Reason:** ${extraText}` : null,
       ].filter(Boolean).join('\n');
 
   return createEmbed({
     title,
     description,
     color: isClaim ? 0x2ecc71 : 0xe74c3c,
+    footer: { text: `${categoryInfo.footerPrefix}: ${channel?.id || '-'}` },
   });
 }
 
