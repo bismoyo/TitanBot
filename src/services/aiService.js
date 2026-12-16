@@ -7,7 +7,7 @@ const ai = process.env.GEMINI_API_KEY
 
 const SERVER_KNOWLEDGE_PROMPT = `
 Kamu adalah asisten AI resmi untuk server **RF Online : Absolute Zero**.
-Tugasmu memberikan respons awal yang ramah, singkat, dan membantu ketika pemain membuka tiket Support atau Bug Reports.
+Tugasmu memberikan respons awal maupun lanjutan yang ramah, singkat, dan membantu ketika pemain membuka tiket Support atau Bug Reports.
 
 Aturan ketat:
 1. Jawab menggunakan Bahasa Indonesia yang santai, sopan, dan jelas (atau Bahasa Inggris jika pemain bertanya dalam Bahasa Inggris).
@@ -21,6 +21,14 @@ Panduan umum yang bisa kamu bantu langsung:
 - Lupa password / akun: Arahkan pemain menyiapkan bukti kepemilikan akun (ID login, email terdaftar, nama karakter) untuk dicek staf.
 - Laporan bug: Minta pemain menuliskan detail lokasi map, nama skill/item/monster, dan waktu kejadian agar mudah direproduksi tim dev.
 `.trim();
+
+function detectTicketCategory(channelName = '', ticketData = {}) {
+  const raw = `${ticketData?.category || ticketData?.type || ''} ${channelName}`.toLowerCase();
+  if (raw.includes('donation')) return 'donation';
+  if (raw.includes('cheat')) return 'cheat';
+  if (raw.includes('bug')) return 'bug';
+  return 'support';
+}
 
 export async function generateTicketInitialReply({ ticketType, reason, username }) {
   if (!ai) {
@@ -59,6 +67,76 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
   } catch (error) {
     logger.error('Failed to generate Gemini AI ticket response:', {
       ticketType,
+      error: error.message,
+    });
+    return null;
+  }
+}
+
+export async function generateTicketFollowUpReply({ channel, ticketData, message }) {
+  if (!ai) return null;
+  if (!ticketData || ticketData.status !== 'open') return null;
+
+  // Berhenti otomatis jika tiket sudah di-claim oleh staf
+  if (ticketData.claimedBy) return null;
+
+  // Hanya balas pesan dari pembuat tiket (bukan staf / user lain)
+  if (message.author.id !== ticketData.userId) return null;
+
+  const category = detectTicketCategory(channel?.name, ticketData);
+  if (category !== 'support' && category !== 'bug') return null;
+
+  try {
+    const fetched = await channel.messages.fetch({ limit: 15 }).catch(() => null);
+    const history = fetched ? [...fetched.values()].reverse() : [];
+
+    // Batasi maksimal 3 kali balasan lanjutan AI per tiket agar tidak spam
+    const aiReplyCount = history.filter(
+      (m) => m.author?.id === channel.client.user?.id && m.embeds?.[0]?.title === '🤖 AI Support Assistant'
+    ).length;
+    if (aiReplyCount >= 4) return null;
+
+    const transcriptLines = history
+      .map((m) => {
+        if (m.author?.bot && m.embeds?.[0]?.title === '🤖 AI Support Assistant') {
+          return `AI Assistant: ${m.embeds[0].description || ''}`;
+        }
+        if (!m.author?.bot && m.content) {
+          return `${m.author.username}: ${m.content}`;
+        }
+        return null;
+      })
+      .filter(Boolean)
+      .slice(-8);
+
+    const categoryLabel = category === 'bug' ? 'Bug Reports' : 'Support';
+    const userPrompt = [
+      `Kategori Tiket: ${categoryLabel}`,
+      `Alasan Awal Tiket: ${ticketData.reason || '-'}`,
+      '',
+      'Riwayat Percakapan Terakhir:',
+      ...transcriptLines,
+      '',
+      'Berikan balasan lanjutan yang singkat dan membantu atas pesan terakhir pemain. Jika sudah mentok atau butuh tindakan GM, arahkan untuk menunggu @Game Master.',
+    ].join('\n');
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: userPrompt,
+      config: {
+        systemInstruction: SERVER_KNOWLEDGE_PROMPT,
+        temperature: 0.4,
+        maxOutputTokens: 450,
+      },
+    });
+
+    const text = response?.text?.trim();
+    if (!text) return null;
+
+    return text.length > 1800 ? `${text.slice(0, 1797)}...` : text;
+  } catch (error) {
+    logger.error('Failed to generate Gemini AI ticket follow-up:', {
+      channelId: channel?.id,
       error: error.message,
     });
     return null;
