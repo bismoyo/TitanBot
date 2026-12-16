@@ -28,7 +28,7 @@ import {
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
 const MESSAGE_XP_RATE_LIMIT_WINDOW_MS = 10000;
 const PUBLIC_AI_RATE_LIMIT_ATTEMPTS = 1;
-const PUBLIC_AI_RATE_LIMIT_WINDOW_MS = 20000; // Cooldown 20 detik per user di channel publik
+const PUBLIC_AI_RATE_LIMIT_WINDOW_MS = 10000; // Cooldown 10 detik per user di channel publik
 
 export default {
   name: Events.MessageCreate,
@@ -69,7 +69,6 @@ async function handleTicketAiFollowUp(message) {
       return false;
     }
 
-    // Channel ini adalah tiket yang masih open: tangani follow-up jika belum di-claim
     if (ticketData.claimedBy || ticketData.claimerId || ticketData.claimed || message.author.id !== ticketData.userId) {
       return true;
     }
@@ -100,7 +99,9 @@ async function handleTicketAiFollowUp(message) {
     await message.reply({
       embeds: [aiEmbed],
       allowedMentions: { repliedUser: false },
-    }).catch(() => {});
+    }).catch((err) => {
+      logger.error(`Failed to send ticket AI reply in #${message.channel.name}: ${err.message}`);
+    });
 
     return true;
   } catch (error) {
@@ -111,16 +112,6 @@ async function handleTicketAiFollowUp(message) {
 
 async function handlePublicChannelAi(message, client) {
   try {
-    if (!message.content || message.content.trim().length === 0) {
-      return false;
-    }
-
-    // Jangan pernah merespons di dalam channel donation ticket
-    const donationTicket = await getDonationTicketData(message.guild.id, message.channel.id).catch(() => null);
-    if (donationTicket) {
-      return false;
-    }
-
     const aiChannelIds = getConfiguredAiChannelIds();
     const isDedicatedAiChannel = aiChannelIds.has(message.channel.id);
 
@@ -128,7 +119,6 @@ async function handlePublicChannelAi(message, client) {
     const botMember = message.guild.members.me || await message.guild.members.fetchMe().catch(() => null);
     const botRoleId = botMember?.roles?.botRole?.id || null;
 
-    // Deteksi mention langsung ke user bot (<@botId>) ATAU mention ke role integrasi bot (<@&botRoleId>)
     const isUserMention = Boolean(
       botId &&
       !message.mentions.everyone &&
@@ -151,7 +141,20 @@ async function handlePublicChannelAi(message, client) {
       return false;
     }
 
-    // Bersihkan tag <@botId> dan <@&botRoleId> dari isi pertanyaan
+    // Cek apakah Message Content Intent aktif (jika kosong padahal ada mention/channel AI)
+    if (!message.content || message.content.trim().length === 0) {
+      logger.warn(
+        `Public AI triggered in #${message.channel.name} by ${message.author.tag}, but message.content is empty (check Message Content Intent in Discord Developer Portal).`
+      );
+      return false;
+    }
+
+    // Jangan pernah merespons di dalam channel donation ticket
+    const donationTicket = await getDonationTicketData(message.guild.id, message.channel.id).catch(() => null);
+    if (donationTicket) {
+      return false;
+    }
+
     let cleanQuestion = message.content;
     if (botId) {
       cleanQuestion = cleanQuestion.replace(new RegExp(`<@!?${botId}>`, 'g'), '');
@@ -162,16 +165,18 @@ async function handlePublicChannelAi(message, client) {
     cleanQuestion = cleanQuestion.trim();
 
     if (!cleanQuestion) {
+      logger.info(`Public AI skipped in #${message.channel.name}: empty question after removing mention.`);
       return false;
     }
 
-    // Cooldown 20 detik per user di channel publik agar hemat kuota & anti-spam
     const rateLimitKey = `public-ai:${message.guild.id}:${message.author.id}`;
     const canAsk = await checkRateLimit(rateLimitKey, PUBLIC_AI_RATE_LIMIT_ATTEMPTS, PUBLIC_AI_RATE_LIMIT_WINDOW_MS);
     if (!canAsk) {
+      logger.info(`Public AI cooldown active for ${message.author.tag} in #${message.channel.name}`);
       return false;
     }
 
+    logger.info(`Public AI generating reply in #${message.channel.name} for ${message.author.tag}: "${cleanQuestion.slice(0, 80)}"`);
     await message.channel.sendTyping().catch(() => {});
 
     const aiReply = await generateChannelChatReply({
@@ -198,7 +203,9 @@ async function handlePublicChannelAi(message, client) {
     await message.reply({
       embeds: [aiEmbed],
       allowedMentions: { repliedUser: false },
-    }).catch(() => {});
+    }).catch((err) => {
+      logger.error(`Failed to send public AI reply in #${message.channel.name}: ${err.message}`);
+    });
 
     return true;
   } catch (error) {
