@@ -190,15 +190,18 @@ async function handlePublicChannelAi(message, client) {
     }
 
     const guildName = message.guild.name || 'RF Online : Absolute Zero';
+    const deleteAtSeconds = Math.floor((Date.now() + PUBLIC_AI_AUTO_DELETE_MS) / 1000);
+    const embedDescription = isDedicatedAiChannel
+      ? aiReply
+      : `${aiReply}\n\n⏳ *Pesan ini akan ditutup otomatis <t:${deleteAtSeconds}:R>.*`;
+
     const aiEmbed = createEmbed({
       title: isDedicatedAiChannel ? '🤖 AI FAQ & Server Assistant' : '🤖 Absolute Zero AI',
-      description: aiReply,
+      description: embedDescription,
       color: 0x3498db,
     })
       .setFooter({
-        text: isDedicatedAiChannel
-          ? guildName
-          : `${guildName} • Pesan otomatis terhapus dalam 25 detik`,
+        text: guildName,
         iconURL: message.guild.iconURL() || undefined,
       })
       .setTimestamp();
