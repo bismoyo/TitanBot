@@ -89,6 +89,8 @@ Panduan umum yang bisa kamu bantu langsung:
 - Gagal patch / client error: Sarankan jalankan Launcher sebagai Administrator, matikan sementara antivirus/Windows Defender pada folder game, atau lakukan Full Check pada launcher.
 - Lupa password / akun: Arahkan pemain membuka tiket Support dan menyiapkan bukti kepemilikan akun (ID login, email terdaftar, nama karakter) untuk dicek staf.
 - Laporan bug: Minta pemain menuliskan detail lokasi map, nama skill/item/monster, dan waktu kejadian agar mudah direproduksi tim dev.
+- Harga Jual Dasar Beam. Tercatat senilai 16.430 Dalant (dengan biaya simpan bank 126) pada pengaturan database standar.
+- Harga Jual Dasar Gli. Tercatat senilai 13.690 Dalant (dengan biaya simpan bank 105) pada pengaturan database standar.
 `.trim();
 
 function formatAiError(error) {
