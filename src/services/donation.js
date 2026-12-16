@@ -185,7 +185,7 @@ export async function createDonationTicket(guild, member, categoryId, reason = '
   }
 }
 
-export async function closeDonationTicket(channel, closer, reason = 'No reason provided') {
+export async function closeDonationTicket(channel, closer, reason = 'No reason provided', options = {}) {
   try {
     const ticketData = requireDonationTicket(await getDonationTicketData(channel.guild.id, channel.id), channel);
 
@@ -219,14 +219,21 @@ export async function closeDonationTicket(channel, closer, reason = 'No reason p
       try {
         const ticketCreator = await channel.client.users.fetch(ticketData.userId).catch(() => null);
         if (ticketCreator) {
+          const transcriptNote = options.transcriptRow
+            ? '\n\n📄 **Transcript:** Arsip transkrip tiket telah siap. Klik **View Transcript** di bawah untuk melihat atau mengunduh.'
+            : '';
+
           const dmEmbed = createEmbed({
             title: '💎 Your Donation Ticket Has Been Closed',
-            description: `Your donation ticket **${channel.name}** has been closed.\n\n**Reason:** ${reason}\n**Closed by:** ${closer.tag}\n**Closed at:** <t:${Math.floor(Date.now() / 1000)}:F>\n\nThank you for your support!`,
+            description: `Your donation ticket **${channel.name}** has been closed.\n\n**Reason:** ${reason}\n**Closed by:** ${closer.tag}\n**Closed at:** <t:${Math.floor(Date.now() / 1000)}:F>\n\nThank you for your support!${transcriptNote}`,
             color: '#e74c3c',
             footer: { text: `Donation Ticket ID: ${ticketData.id}` }
           });
 
-          await ticketCreator.send({ embeds: [dmEmbed] });
+          await ticketCreator.send({
+            embeds: [dmEmbed],
+            ...(options.transcriptRow ? { components: [options.transcriptRow] } : {}),
+          });
 
           try {
             const feedbackEmbed = createEmbed({
