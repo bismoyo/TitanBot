@@ -1134,8 +1134,11 @@ const donationOrderClaimHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
+      if (!interaction.deferred && !interaction.replied) {
+        await interaction.deferUpdate().catch(async () => {
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
+        });
+      }
 
       const config = await getGuildConfig(client, interaction.guildId).catch(() => ({}));
       const hasStaffRole = config?.donationStaffRoleId
@@ -1191,7 +1194,7 @@ const donationOrderClaimHandler = {
         content: `Donasi sedang diproses (**ON PROCESS**) oleh ${interaction.user}.`,
       }).catch(() => {});
 
-      await safeSendInteractionReply(interaction, {
+      await interaction.followUp({
         embeds: [
           applyServerBranding(
             successEmbed('Order Diproses', 'Kamu telah mengambil proses donasi ini (**ON PROCESS**). Tombol **Staff: SELESAI** sekarang aktif.'),
@@ -1199,10 +1202,11 @@ const donationOrderClaimHandler = {
             '#FEE75C'
           ),
         ],
-      });
+        flags: MessageFlags.Ephemeral,
+      }).catch(() => {});
     } catch (error) {
       logger.error('Error claiming donation order:', error);
-      await safeSendInteractionReply(interaction, {
+      await interaction.followUp({
         embeds: [
           applyServerBranding(
             createEmbed({
@@ -1214,7 +1218,8 @@ const donationOrderClaimHandler = {
             '#ED4245'
           ),
         ],
-      });
+        flags: MessageFlags.Ephemeral,
+      }).catch(() => {});
     }
   },
 };
@@ -1225,8 +1230,11 @@ const donationOrderCompleteHandler = {
     try {
       if (!(await ensureGuildContext(interaction))) return;
 
-      const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
-      if (!deferSuccess) return;
+      if (!interaction.deferred && !interaction.replied) {
+        await interaction.deferUpdate().catch(async () => {
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
+        });
+      }
 
       const config = await getGuildConfig(client, interaction.guildId).catch(() => ({}));
       const hasStaffRole = config?.donationStaffRoleId
@@ -1273,7 +1281,9 @@ const donationOrderCompleteHandler = {
         await interaction.message.edit({
           embeds: [completedEmbed],
           components: [buildStaffProcessRow({ claimed: true, completed: true })],
-        }).catch(() => {});
+        }).catch((err) => {
+          logger.warn('Failed editing completed embed:', { channelId: interaction.channelId, error: err.message });
+        });
       }
 
       await captureChannelTranscript(interaction.channel, interaction.guild).catch(() => null);
@@ -1286,22 +1296,16 @@ const donationOrderCompleteHandler = {
         logger.warn('Error during closeDonationTicket on complete:', { channelId: interaction.channelId, error: err.message });
       });
 
-      await safeSendInteractionReply(interaction, {
-        embeds: [
-          applyServerBranding(
-            successEmbed('Donasi Selesai & Ditutup', 'Tiket selesai diproses, tombol transkrip disertakan pada DM penutupan tiket, dan channel akan dihapus otomatis dalam **3 detik**.'),
-            interaction.guild,
-            '#57F287'
-          ),
-        ],
-      });
-
-      await deleteDonationTicket(interaction.channel, interaction.member).catch((err) => {
-        logger.warn('Error deleting donation ticket on complete:', { channelId: interaction.channelId, error: err.message });
-      });
+      setTimeout(async () => {
+        try {
+          await deleteDonationTicket(interaction.channel, interaction.member);
+        } catch {
+          await interaction.channel?.delete('Donation completed').catch(() => {});
+        }
+      }, 3000);
     } catch (error) {
       logger.error('Error completing donation order:', error);
-      await safeSendInteractionReply(interaction, {
+      await interaction.followUp({
         embeds: [
           applyServerBranding(
             createEmbed({
@@ -1313,7 +1317,8 @@ const donationOrderCompleteHandler = {
             '#ED4245'
           ),
         ],
-      });
+        flags: MessageFlags.Ephemeral,
+      }).catch(() => {});
     }
   },
 };
