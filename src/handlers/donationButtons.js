@@ -470,15 +470,23 @@ async function assertDonationPermission(interaction, client, actionLabel, option
 }
 
 function buildWelcomeActionRow({ formSubmitted = false, orderConfirmed = false } = {}) {
-  return new ActionRowBuilder().addComponents(
+  const buttons = [
     new ButtonBuilder()
       .setCustomId('donation_terms')
       .setLabel('Terms & Conditions')
       .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('donation_open_form')
-      .setLabel(formSubmitted ? 'Edit Formulir' : 'Fill Donation Form')
-      .setStyle(ButtonStyle.Primary),
+  ];
+
+  if (!formSubmitted) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId('donation_open_form')
+        .setLabel('Fill Donation Form')
+        .setStyle(ButtonStyle.Primary)
+    );
+  }
+
+  buttons.push(
     new ButtonBuilder()
       .setCustomId('donation_confirm_order')
       .setLabel('Konfirmasi')
@@ -488,8 +496,10 @@ function buildWelcomeActionRow({ formSubmitted = false, orderConfirmed = false }
       .setCustomId('donation_close')
       .setLabel('Cancel')
       .setStyle(ButtonStyle.Danger)
-      .setEmoji('🔒'),
+      .setEmoji('🔒')
   );
+
+  return new ActionRowBuilder().addComponents(buttons);
 }
 
 function buildPaymentSelectionRow(welcomeMessageId = '') {
@@ -501,6 +511,10 @@ function buildPaymentSelectionRow(welcomeMessageId = '') {
     new ButtonBuilder()
       .setCustomId(`donation_select_payment:${welcomeMessageId}:paypal`)
       .setLabel('PayPal')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`donation_open_form:${welcomeMessageId}`)
+      .setLabel('Edit Formulir')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`donation_cancel_invoice:${welcomeMessageId}`)
@@ -825,9 +839,34 @@ const donationFormModalHandler = {
         m.embeds?.[0]?.description?.includes('**Pembeli**') &&
         m.embeds?.[0]?.description?.includes('**Paket / Nominal**')
       );
+      const existingPaymentMsg = recentMessages?.find((m) =>
+        m.embeds?.[0]?.title?.includes('Pilih Metode Pembayaran')
+      );
 
       let sentSummaryMsg = existingSummaryMsg;
-      if (existingSummaryMsg) {
+      if (existingPaymentMsg) {
+        const updatedChooseEmbed = applyServerBranding(createEmbed({
+          title: '💳 Pilih Metode Pembayaran',
+          description: [
+            `Halo ${interaction.user}, pesanan kamu telah diperbarui!`,
+            '',
+            `**In-Game Name / ID:** \`${ign}\``,
+            `**Paket / Nominal:** \`${packageAmount}\``,
+            `**Catatan:** ${notes}`,
+            '',
+            'Silakan pilih metode pembayaran yang tersedia di bawah ini untuk melanjutkan ke proses invoice:',
+            '• **QRIS** — Pembayaran instan & verifikasi otomatis',
+            '• **PayPal** — Pembayaran internasional',
+          ].join('\n'),
+          color: '#57F287',
+        }), interaction.guild, '#57F287');
+
+        await existingPaymentMsg.edit({
+          embeds: [updatedChooseEmbed],
+          components: [buildPaymentSelectionRow(welcomeMessageId)],
+        });
+        sentSummaryMsg = existingPaymentMsg;
+      } else if (existingSummaryMsg) {
         await existingSummaryMsg.edit({
           embeds: [orderSummaryEmbed],
           components: [],
@@ -1366,12 +1405,12 @@ const donationConfirmOrderHandler = {
           title: '💳 Pilih Metode Pembayaran',
           description: [
             `Halo ${interaction.user}, pesanan kamu telah dikonfirmasi!`,
-            'Silakan pilih metode pembayaran yang tersedia di bawah ini untuk melanjutkan ke proses invoice:',
             '',
             `**In-Game Name / ID:** \`${ign}\``,
             `**Paket / Nominal:** \`${packageAmount}\``,
             `**Catatan:** ${notes}`,
             '',
+            'Silakan pilih metode pembayaran yang tersedia di bawah ini untuk melanjutkan ke proses invoice:',
             '• **QRIS** — Pembayaran instan & verifikasi otomatis',
             '• **PayPal** — Pembayaran internasional',
           ].join('\n'),
