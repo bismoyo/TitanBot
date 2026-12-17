@@ -9,6 +9,11 @@ import {
 } from '../config/bot.js';
 import botConfig from '../config/bot.js';
 import { handleApplicationModal } from '../commands/Community/apply.js';
+import {
+  donationSelectTypeHandler,
+  donationOpenPayPalCheckoutHandler,
+  donationFormModalHandler,
+} from '../handlers/donationButtons.js';
 import { handleInteractionError, createError, ErrorTypes, ErrorCodes } from '../utils/errorHandler.js';
 import { InteractionHelper } from '../utils/interactionHelper.js';
 import { createInteractionTraceContext, runWithTraceContext } from '../utils/logger.js';
@@ -325,6 +330,19 @@ export default {
             }
           }
         } else if (interaction.isButton()) {
+          if (interaction.customId === 'donation_open_paypal_checkout') {
+            try {
+              await donationOpenPayPalCheckoutHandler.execute(interaction, client);
+            } catch (error) {
+              await handleInteractionError(interaction, error, withTraceContext({
+                type: 'button',
+                customId: interaction.customId,
+                handler: 'donation_paypal_checkout'
+              }, interactionTraceContext));
+            }
+            return;
+          }
+
           if (interaction.customId.startsWith('shared_todo_')) {
             const parts = interaction.customId.split('_');
             const buttonType = parts.slice(0, 3).join('_');
@@ -378,6 +396,20 @@ export default {
             }, interactionTraceContext));
           }
         } else if (interaction.isStringSelectMenu()) {
+          if (interaction.customId.startsWith('donation_select_type:')) {
+            const [, ...args] = interaction.customId.split(':');
+            try {
+              await donationSelectTypeHandler.execute(interaction, client, args);
+            } catch (error) {
+              await handleInteractionError(interaction, error, withTraceContext({
+                type: 'select_menu',
+                customId: interaction.customId,
+                handler: 'donation_select_type'
+              }, interactionTraceContext));
+            }
+            return;
+          }
+
           const [customId, ...args] = interaction.customId.split(':');
           const selectMenu = client.selectMenus.get(customId);
 
@@ -403,6 +435,20 @@ export default {
             }, interactionTraceContext));
           }
         } else if (interaction.isModalSubmit()) {
+          if (interaction.customId.startsWith('donation_form_modal:')) {
+            const [, ...args] = interaction.customId.split(':');
+            try {
+              await donationFormModalHandler.execute(interaction, client, args);
+            } catch (error) {
+              await handleInteractionError(interaction, error, withTraceContext({
+                type: 'modal',
+                customId: interaction.customId,
+                handler: 'donation_form_modal'
+              }, interactionTraceContext));
+            }
+            return;
+          }
+
           if (interaction.customId.startsWith('app_modal_')) {
             try {
               await handleApplicationModal(interaction);
@@ -435,7 +481,6 @@ export default {
 
           if (!modal) {
             if (!interaction.customId.includes(':')) {
-
               return;
             }
 
