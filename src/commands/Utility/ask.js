@@ -48,6 +48,9 @@ export default {
         return;
       }
 
+      // Defer lebih awal sebelum operasi async (checkRateLimit & Gemini API)
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
       const rateLimitKey = `ask-ai:${interaction.guildId || 'dm'}:${interaction.user.id}`;
       const allowedByCooldown = await checkRateLimit(
         rateLimitKey,
@@ -56,14 +59,11 @@ export default {
       );
 
       if (!allowedByCooldown) {
-        await interaction.reply({
+        await interaction.editReply({
           content: '⏳ Kamu baru saja memakai `/ask`. Tunggu **60 detik** sebelum bertanya lagi ya.',
-          flags: MessageFlags.Ephemeral,
         });
         return;
       }
-
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
       const aiReply = await generateChannelChatReply({
         interaction,
