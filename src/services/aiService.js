@@ -82,10 +82,8 @@ Aturan ketat:
 4. Bedakan antara **Donasi (Uang Asli)** dan **Ekonomi In-Game**:
    - Hanya arahkan ke **Donation Ticket** jika pemain menanyakan pembelian paket donasi, top-up Cash Coin dengan uang asli (IDR/PayPal/QRIS), atau konfirmasi pembayaran donasi.
    - Jangan pernah mengarahkan ke Donation Ticket jika pemain bertanya tentang harga jual item loot ke NPC (seperti Gli, Beam, Rian), harga item di lelang/pemain, drop monster, atau mata uang in-game (Dalant, Disena, CP, Gold Point).
-5. Gunakan data pada bagian **INFORMASI & SPESIFIKASI SERVER** di bawah ini sebagai acuan utama. Jika angka pasti (seperti harga jual item tertentu atau drop rate yang tidak tercantum di bawah) tidak ada, jangan mengarang angka dan jangan arahkan ke donasi—jelaskan secara umum sesuai mekanik RF Online dan sarankan pemain mengecek langsung di dalam game atau berdiskusi di chat.
+5. Gunakan data pada bagian **SPESIFIKASI SERVER** di bawah ini sebagai acuan utama. Jika angka pasti (seperti harga jual item tertentu atau drop rate yang tidak tercantum di bawah) tidak ada, jangan mengarang angka dan jangan arahkan ke donasi—jelaskan secara umum sesuai mekanik RF Online dan sarankan pemain mengecek langsung di dalam game atau berdiskusi di chat.
 6. Jika masalah membutuhkan pengecekan teknis karakter/database oleh Game Master (seperti stuck karakter, item hilang, atau bug kritis), sarankan pemain membuka tiket Support/Bug Reports dan menunggu staf @Game Master merespons.
-
-
 
 === PANDUAN TEKNIS & BANTUAN ===
 ${SERVER_KNOWLEDGE}
@@ -110,11 +108,12 @@ function detectTicketCategory(channelName = '', ticketData = {}) {
 function normalizeChatText(text = '') {
   return text
     .toLowerCase()
-    .replace(/0/g, 'o')
-    .replace(/1/g, 'i')
+    .replace(/[@4]/g, 'a')
+    .replace(/8/g, 'b')
     .replace(/3/g, 'e')
-    .replace(/4/g, 'a')
-    .replace(/5/g, 's')
+    .replace(/[1!]/g, 'i')
+    .replace(/0/g, 'o')
+    .replace(/[$5]/g, 's')
     .replace(/7/g, 't')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -126,26 +125,14 @@ export function containsForbiddenChatContent(text) {
   if (!trimmed) return { blocked: false, keyword: null };
 
   const normalized = normalizeChatText(trimmed);
-  const compact = normalized.replace(/\s+/g, '');
 
   const matchedKeyword = FORBIDDEN_TOPICS_AND_WORDS.find((word) => {
     const cleanWord = normalizeChatText(word);
-    const compactWord = cleanWord.replace(/\s+/g, '');
     const wordBoundaryRegex = new RegExp(
       `(?:^|\\b|\\s)${cleanWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|\\b|\\s)`,
       'i'
     );
-
-    if (wordBoundaryRegex.test(normalized)) {
-      return true;
-    }
-
-    // Tangkap variasi tanpa spasi / disisipi simbol untuk kata >= 4 huruf (misal: "t o l o l", "t0l0l", "tlol")
-    if (compactWord.length >= 4 && compact.includes(compactWord)) {
-      return true;
-    }
-
-    return false;
+    return wordBoundaryRegex.test(normalized);
   });
 
   return {
@@ -175,7 +162,6 @@ export function getBannedAiUserIds() {
 }
 
 export function validateAiQuestion(userId, text) {
-  // 1. Cek blacklist user dari AI_BANNED_USER_IDS
   const bannedUsers = getBannedAiUserIds();
   if (userId && bannedUsers.has(userId)) {
     return {
@@ -187,7 +173,6 @@ export function validateAiQuestion(userId, text) {
 
   const trimmed = (text || '').trim();
 
-  // 2. Cek panjang pesan (anti spam terlalu pendek / terlalu panjang)
   if (trimmed.length < 3) {
     return {
       allowed: false,
@@ -204,7 +189,6 @@ export function validateAiQuestion(userId, text) {
     };
   }
 
-  // 3. Cek spam karakter berulang (contoh: "aaaaaaaa" atau "????????")
   if (/(.)\1{7,}/.test(trimmed)) {
     return {
       allowed: false,
@@ -213,7 +197,6 @@ export function validateAiQuestion(userId, text) {
     };
   }
 
-  // 4. Cek kata kasar & topik terlarang (RMT / cheat / bug abuse)
   const forbiddenCheck = containsForbiddenChatContent(trimmed);
   if (forbiddenCheck.blocked) {
     return {
