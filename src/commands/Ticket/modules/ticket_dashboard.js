@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { getColor } from '../../../config/bot.js';
 import {
     ActionRowBuilder,
@@ -33,6 +34,10 @@ import {
     saveWelcomeImageFromSource,
     buildWelcomeImageAttachment,
 } from '../../../utils/welcomeImageStorage.js';
+
+const TICKET_ASSETS_DIR = path.resolve(
+    process.env.TICKET_ASSETS_DIR || './assets/ticket'
+);
 
 function isValidHttpUrl(value) {
     if (!value) return false;
@@ -136,6 +141,7 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
         const thumbAsset = buildWelcomeImageAttachment({
             guildId: `${guild.id}_ticket_thumb`,
             storedPath: config.ticketPanelThumbnailPath,
+            baseDir: TICKET_ASSETS_DIR,
         });
         if (thumbAsset) {
             files.push(thumbAsset.attachment);
@@ -153,6 +159,7 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
         const bannerAsset = buildWelcomeImageAttachment({
             guildId: `${guild.id}_ticket_banner`,
             storedPath: config.ticketPanelBannerPath,
+            baseDir: TICKET_ASSETS_DIR,
         });
         if (bannerAsset) {
             files.push(bannerAsset.attachment);
@@ -650,6 +657,7 @@ async function handlePanelBannerUpload(selectInteraction, rootInteraction, guild
         saved = await saveWelcomeImageFromSource({
             guildId: `${guildId}_ticket_banner`,
             uploadedFile: attachment,
+            baseDir: TICKET_ASSETS_DIR,
         });
     } catch (error) {
         await replyUserError(submitted, {
@@ -722,6 +730,7 @@ async function handlePanelThumbnailUpload(selectInteraction, rootInteraction, gu
         saved = await saveWelcomeImageFromSource({
             guildId: `${guildId}_ticket_thumb`,
             uploadedFile: attachment,
+            baseDir: TICKET_ASSETS_DIR,
         });
     } catch (error) {
         await replyUserError(submitted, {
