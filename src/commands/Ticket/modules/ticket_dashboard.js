@@ -29,6 +29,10 @@ import {
     formatPanelStatusField,
 } from '../../../utils/panelStatus.js';
 import { startDashboardSession } from '../../../utils/dashboardSession.js';
+import {
+    saveWelcomeImageFromSource,
+    buildWelcomeImageAttachment,
+} from '../../../utils/welcomeImageStorage.js';
 
 function isValidHttpUrl(value) {
     if (!value) return false;
@@ -112,11 +116,7 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
     ].join('\n');
 
     const description = config.ticketPanelMessage || defaultDescription;
-
-    const footerText = guild
-        ? guild.name
-        : 'Ticket System';
-    
+    const footerText = guild ? guild.name : 'Ticket System';
     const footerIconUrl = getServerFooterIconUrl(guild, client);
 
     const embed = new EmbedBuilder()
@@ -129,11 +129,39 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
         })
         .setTimestamp();
 
-    if (footerIconUrl) {
-        embed.setThumbnail(footerIconUrl);
+    const files = [];
+
+    // Thumbnail terpisah dari icon server
+    if (guild?.id && config.ticketPanelThumbnailPath) {
+        const thumbAsset = buildWelcomeImageAttachment({
+            guildId: `${guild.id}_ticket_thumb`,
+            storedPath: config.ticketPanelThumbnailPath,
+        });
+        if (thumbAsset) {
+            files.push(thumbAsset.attachment);
+            embed.setThumbnail(`attachment://${thumbAsset.fileName}`);
+        }
+    } else if (
+        isValidHttpUrl(config.ticketPanelThumbnailUrl) &&
+        !config.ticketPanelThumbnailUrl.includes('/ephemeral-attachments/')
+    ) {
+        embed.setThumbnail(config.ticketPanelThumbnailUrl);
     }
 
-    if (isValidHttpUrl(config.ticketPanelBannerUrl)) {
+    // Banner panel (file lokal atau URL permanen)
+    if (guild?.id && config.ticketPanelBannerPath) {
+        const bannerAsset = buildWelcomeImageAttachment({
+            guildId: `${guild.id}_ticket_banner`,
+            storedPath: config.ticketPanelBannerPath,
+        });
+        if (bannerAsset) {
+            files.push(bannerAsset.attachment);
+            embed.setImage(`attachment://${bannerAsset.fileName}`);
+        }
+    } else if (
+        isValidHttpUrl(config.ticketPanelBannerUrl) &&
+        !config.ticketPanelBannerUrl.includes('/ephemeral-attachments/')
+    ) {
         embed.setImage(config.ticketPanelBannerUrl);
     }
 
@@ -166,6 +194,7 @@ export function buildTicketPanelPayload(config, guild = null, client = null) {
     return {
         embeds: [embed],
         components: rows,
+        files,
     };
 }
 
@@ -248,9 +277,16 @@ function buildDashboardEmbed(config, guild, panelStatus = null, ticketStats = nu
     const btnCheat = config.ticketButtonCheatLabel || 'Cheat';
     const btnLabel = `\`${btnBug}\` • \`${btnCheat}\``;
 
-    const bannerUrlVal = isValidHttpUrl(config.ticketPanelBannerUrl)
-        ? `[View Banner](${config.ticketPanelBannerUrl})`
-        : '`Not set`';
+    const bannerUrlVal = config.ticketPanelBannerPath
+        ? '`Local file`'
+        : isValidHttpUrl(config.ticketPanelBannerUrl)
+            ? `[View Banner](${config.ticketPanelBannerUrl})`
+            : '`Not set`';
+    const thumbVal = config.ticketPanelThumbnailPath
+        ? '`Local file`'
+        : isValidHttpUrl(config.ticketPanelThumbnailUrl)
+            ? `[View Thumb](${config.ticketPanelThumbnailUrl})`
+            : '`Not set`';
     const webUrlVal = isValidHttpUrl(config.ticketPanelWebUrl)
         ? `[Open Link](${config.ticketPanelWebUrl})`
         : '`Not set`';
@@ -277,11 +313,11 @@ function buildDashboardEmbed(config, guild, panelStatus = null, ticketStats = nu
             { name: '\u200B', value: '\u200B', inline: true },
             { name: 'Panel Message', value: panelMsg, inline: false },
             { name: 'Button Labels', value: btnLabel, inline: true },
-            { name: 'Banner URL', value: bannerUrlVal, inline: true },
+            { name: 'Banner', value: bannerUrlVal, inline: true },
+            { name: 'Thumbnail', value: thumbVal, inline: true },
             { name: 'Website URL', value: webUrlVal, inline: true },
             { name: 'Max Tickets/User', value: String(config.maxTicketsPerUser || 3), inline: true },
             { name: 'DM on Close', value: config.dmOnClose !== false ? 'Enabled' : 'Disabled', inline: true },
-            { name: '\u200B', value: '\u200B', inline: true },
             { name: 'Ticket Logs Channel', value: ticketLogsChannel, inline: true },
             { name: 'Transcript Channel', value: transcriptChannel, inline: true },
             { name: '\u200B', value: '\u200B', inline: true },
@@ -313,6 +349,11 @@ function buildSelectMenu(guildId) {
                 .setDescription('Drop file gambar di modal untuk dijadikan banner panel')
                 .setValue('panel_banner_upload')
                 .setEmoji('📤'),
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Upload Thumbnail Image')
+                .setDescription('Drop file gambar untuk thumbnail pojok kanan atas panel')
+                .setValue('panel_thumbnail_upload')
+                .setEmoji('🖼️'),
             new StringSelectMenuOptionBuilder()
                 .setLabel('Edit Website URL')
                 .setDescription('Set or clear the Known Issues / Website link button')
@@ -436,6 +477,9 @@ export default {
                             break;
                         case 'panel_banner_upload':
                             await handlePanelBannerUpload(selectInteraction, interaction, guildConfig, guildId, client);
+                            break;
+                        case 'panel_thumbnail_upload':
+                            await handlePanelThumbnailUpload(selectInteraction, interaction, guildConfig, guildId, client);
                             break;
                         case 'panel_web':
                             await handlePanelWeb(selectInteraction, interaction, guildConfig, guildId, client);
@@ -601,7 +645,22 @@ async function handlePanelBannerUpload(selectInteraction, rootInteraction, guild
         return;
     }
 
-    guildConfig.ticketPanelBannerUrl = attachment.url;
+    let saved;
+    try {
+        saved = await saveWelcomeImageFromSource({
+            guildId: `${guildId}_ticket_banner`,
+            uploadedFile: attachment,
+        });
+    } catch (error) {
+        await replyUserError(submitted, {
+            type: ErrorTypes.CONFIGURATION,
+            message: `Gagal menyimpan banner: ${error.message}`,
+        });
+        return;
+    }
+
+    guildConfig.ticketPanelBannerPath = saved.relativePath;
+    guildConfig.ticketPanelBannerUrl = null;
     await setGuildConfig(client, guildId, guildConfig);
 
     const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
@@ -610,8 +669,80 @@ async function handlePanelBannerUpload(selectInteraction, rootInteraction, guild
         embeds: [
             successEmbed(
                 '✅ Banner Image Updated',
-                `Banner berhasil dipasang dari file **${attachment.name || 'banner'}**.${panelUpdated ? '\nPanel ticket live sudah ikut diperbarui.' : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'}`,
-            ).setImage(attachment.url),
+                `Banner berhasil disimpan ke \`${saved.relativePath}\`.${panelUpdated ? '\nPanel ticket live sudah ikut diperbarui.' : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'}`,
+            ),
+        ],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+}
+
+async function handlePanelThumbnailUpload(selectInteraction, rootInteraction, guildConfig, guildId, client) {
+    const modalId = 'ticket_cfg_panel_thumb_file';
+    await selectInteraction.showModal({
+        custom_id: modalId,
+        title: 'Set Ticket Thumbnail Image',
+        components: [
+            {
+                type: 18, // Label
+                label: 'Upload thumbnail image file',
+                description: 'Drop file here or browse (.png, .jpg, .gif, .webp)',
+                component: {
+                    type: 19, // FileUpload
+                    custom_id: 'thumb_file_upload',
+                    min_values: 1,
+                    max_values: 1,
+                    required: true,
+                },
+            },
+        ],
+    });
+
+    const submitted = await selectInteraction
+        .awaitModalSubmit({
+            filter: i => i.customId === modalId && i.user.id === selectInteraction.user.id,
+            time: 120_000,
+        })
+        .catch(() => null);
+
+    if (!submitted) return;
+
+    const attachment = submitted.fields?.getUploadedFiles?.('thumb_file_upload')?.first() ?? null;
+    if (!attachment?.url) {
+        await replyUserError(submitted, {
+            type: ErrorTypes.VALIDATION,
+            message: 'File gambar tidak terbaca. Pastikan kamu mengunggah file gambar yang valid.',
+        });
+        return;
+    }
+
+    let saved;
+    try {
+        saved = await saveWelcomeImageFromSource({
+            guildId: `${guildId}_ticket_thumb`,
+            uploadedFile: attachment,
+        });
+    } catch (error) {
+        await replyUserError(submitted, {
+            type: ErrorTypes.CONFIGURATION,
+            message: `Gagal menyimpan thumbnail: ${error.message}`,
+        });
+        return;
+    }
+
+    guildConfig.ticketPanelThumbnailPath = saved.relativePath;
+    guildConfig.ticketPanelThumbnailUrl = null;
+    await setGuildConfig(client, guildId, guildConfig);
+
+    const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
+
+    await submitted.reply({
+        embeds: [
+            successEmbed(
+                '✅ Thumbnail Image Updated',
+                `Thumbnail berhasil disimpan ke \`${saved.relativePath}\`.${panelUpdated ? '\nPanel ticket live sudah ikut diperbarui.' : '\n> **Note:** Panel live tidak ditemukan. Gunakan **Repost Panel** di dashboard.'}`,
+            ),
         ],
         flags: MessageFlags.Ephemeral,
     });
@@ -1211,6 +1342,9 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
         'ticketClosedCategoryId',
         'ticketPanelMessage',
         'ticketPanelBannerUrl',
+        'ticketPanelBannerPath',
+        'ticketPanelThumbnailUrl',
+        'ticketPanelThumbnailPath',
         'ticketPanelWebUrl',
         'ticketButtonLabel',
         'ticketButtonBugLabel',
