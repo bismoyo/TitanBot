@@ -38,7 +38,7 @@ Aturan ketat:
    - Hanya arahkan ke **Donation Ticket** jika pemain menanyakan pembelian paket donasi, top-up Cash Coin dengan uang asli (IDR/PayPal/QRIS), atau konfirmasi pembayaran donasi.
    - Jangan pernah mengarahkan ke Donation Ticket jika pemain bertanya tentang harga jual item loot ke NPC (seperti Gli, Beam, Rian), harga item di lelang/pemain, drop monster, atau mata uang in-game (Dalant, Disena, CP, Gold Point).
 5. Gunakan data pada bagian **SPESIFIKASI SERVER** di bawah ini sebagai acuan utama. Jika angka pasti (seperti harga jual item tertentu atau drop rate yang tidak tercantum di bawah) tidak ada, jangan mengarang angka dan jangan arahkan ke donasi—jelaskan secara umum sesuai mekanik RF Online dan sarankan pemain mengecek langsung di dalam game atau berdiskusi di chat.
-6. Jika masalah membutuhkan pengecekan teknis karakter/database oleh Game Master (seperti stuck karakter, item hilang, atau bug kritis), sarankan pemain membuka tiket Support/Bug Reports dan menunggu tim Game Master merespons.
+6. Jika masalah membutuhkan pengecekan teknis karakter/database oleh Game Master (seperti stuck karakter, item hilang, atau bug kritis), sarankan pemain membuka tiket Support/Bug Reports dan menunggu staf @Game Master merespons.
 
 === PANDUAN TEKNIS & BANTUAN ===
 ${SERVER_KNOWLEDGE}
@@ -53,7 +53,7 @@ Aturan ketat:
    - **IGN (nickname)** karakter yang dilaporkan
    - **Perkiraan waktu & lokasi/map** kejadian
    - **Screenshot atau rekaman video** yang jelas
-3. Jangan pernah menuduh, memvonis, atau menjanjikan ban otomatis; sampaikan bahwa tim Game Master / Staff akan memverifikasi log server terlebih dahulu.
+3. Jangan pernah menuduh, memvonis, atau menjanjikan ban otomatis; sampaikan bahwa tim @Game Master / Staff akan memverifikasi log server terlebih dahulu.
 4. Maksimal 5 kalimat pendek atau poin ringkas agar mudah dibaca di Discord.
 `.trim();
 
@@ -227,7 +227,7 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
     if (isCheat) {
       return [
         `Halo **${username || 'Player'}**, terima kasih atas laporannya.`,
-        'Agar tim Game Master / Staff bisa segera memverifikasi log server, mohon lengkapi data berikut jika belum tercantum:',
+        'Agar tim @Game Master / Staff bisa segera memverifikasi log server, mohon lengkapi data berikut jika belum tercantum:',
         '• **IGN (nickname)** terlapor',
         '• **Waktu & lokasi/map** kejadian',
         '• **Screenshot atau video** bukti yang jelas',
@@ -297,8 +297,8 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
       ...transcriptLines,
       '',
       isCheat
-        ? 'Berikan balasan lanjutan yang netral dan singkat. Jika bukti sudah dirasa cukup, arahkan pelapor menunggu pemeriksaan log oleh tim Game Master.'
-        : 'Berikan balasan lanjutan yang singkat dan membantu atas pesan terakhir pemain. Jika sudah mentok atau butuh tindakan GM, arahkan untuk menunggu tim Game Master.',
+        ? 'Berikan balasan lanjutan yang netral dan singkat. Jika bukti sudah dirasa cukup, arahkan pelapor menunggu pemeriksaan log oleh @Game Master.'
+        : 'Berikan balasan lanjutan yang singkat dan membantu atas pesan terakhir pemain. Jika sudah mentok atau butuh tindakan GM, arahkan untuk menunggu @Game Master.',
     ].join('\n');
 
     const response = await ai.models.generateContent({
