@@ -1,9 +1,9 @@
 export const SERVER_KNOWLEDGE = `
-=== SPESIFIKASI SERVER ===
+=== INFORMASI & SPESIFIKASI SERVER ===
 - Nama Server: RF Online Absolute Zero
 - Rate: EXP 50x, Drop 5x, Mining 10x
 - Max Level: 50
-- Client Age Of Patron 4.75 (Absolute Zero)
+- Client: Age Of Patron 4.75 (Absolute Zero)
 
 === CUSTOM DROP & FARMING ===
 - Calliana Archer (Ether): Gli, Beam, Excelsiar Piece.
