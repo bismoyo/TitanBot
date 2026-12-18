@@ -743,4 +743,232 @@ async function handleGoodbyeImage(selectInteraction, rootInteraction, cfg, guild
 
     const uploadLabel = new LabelBuilder()
         .setLabel('Or upload an image file (optional)')
-        .setFileUpload
+        .setFileUploadComponent(
+            new FileUploadBuilder()
+                .setCustomId('image_upload')
+                .setRequired(false),
+        );
+
+    modal
+        .addTextDisplayComponents(imageHint)
+        .addLabelComponents(urlLabel, uploadLabel);
+
+    try {
+        await selectInteraction.showModal(modal);
+    } catch {
+        return;
+    }
+
+    const submitted = await selectInteraction
+        .awaitModalSubmit({
+            filter: i =>
+                i.customId === 'greet_cfg_goodbye_image' && i.user.id === selectInteraction.user.id,
+            time: 120_000,
+        })
+        .catch(() => null);
+
+    if (!submitted) return;
+
+    const uploadedFile = submitted.fields.getUploadedFiles('image_upload')?.first() ?? null;
+    const inputUrl = submitted.fields.getTextInputValue('image_input').trim();
+
+    if (!uploadedFile && !inputUrl) {
+        const nextLeaveEmbed = { ...(cfg.leaveEmbed || {}) };
+        delete nextLeaveEmbed.image;
+        cfg.leaveEmbed = nextLeaveEmbed;
+        cfg.goodbyeImagePath = null;
+        await saveWelcomeConfig(client, guildId, cfg);
+
+        await submitted.reply({
+            embeds: [successEmbed('Goodbye Image Updated', 'Image removed successfully.')],
+            flags: MessageFlags.Ephemeral,
+        });
+        await refreshDashboard(rootInteraction, cfg, guildId);
+        return;
+    }
+
+    if (!uploadedFile && inputUrl) {
+        try {
+            const parsed = new URL(inputUrl);
+            if (!['http:', 'https:'].includes(parsed.protocol)) {
+                await replyUserError(submitted, { type: ErrorTypes.VALIDATION, message: 'Image URL must start with `http://` or `https://`.' });
+                return;
+            }
+        } catch {
+            await replyUserError(submitted, { type: ErrorTypes.VALIDATION, message: 'Please provide a valid image URL.' });
+            return;
+        }
+    }
+
+    let saved;
+    try {
+        saved = await saveWelcomeImageFromSource({
+            guildId: `${guildId}_goodbye`,
+            uploadedFile,
+            imageUrl: inputUrl,
+        });
+    } catch (error) {
+        await replyUserError(submitted, {
+            type: ErrorTypes.CONFIGURATION,
+            message: `Failed to save goodbye image locally: ${error.message}`,
+        });
+        return;
+    }
+
+    const nextLeaveEmbed = { ...(cfg.leaveEmbed || {}) };
+    delete nextLeaveEmbed.image;
+    cfg.leaveEmbed = nextLeaveEmbed;
+    cfg.goodbyeImagePath = saved.relativePath;
+    await saveWelcomeConfig(client, guildId, cfg);
+
+    await submitted.reply({
+        embeds: [successEmbed('Goodbye Image Updated', `Image saved permanently at \`${saved.relativePath}\`.`)],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    await refreshDashboard(rootInteraction, cfg, guildId);
+}
+
+async function handleGoodbyePing(selectInteraction, rootInteraction, cfg, guildId, client) {
+    if (!await deferComponent(selectInteraction)) {
+        return;
+    }
+
+    cfg.goodbyePing = !cfg.goodbyePing;
+    await saveWelcomeConfig(client, guildId, cfg);
+
+    await sendEphemeralFollowUp(selectInteraction, {
+        embeds: [
+            successEmbed(
+                '✅ Goodbye Ping Updated',
+                `Leaving users will${cfg.goodbyePing ? '' : ' **not**'} be pinged in the goodbye message.`,
+            ),
+        ],
+    });
+
+    await refreshDashboard(rootInteraction, cfg, guildId);
+}
+
+async function handleWelcomeFooter(selectInteraction, rootInteraction, cfg, guildId, client) {
+    const currentFooter = typeof cfg.welcomeEmbed?.footer === 'string'
+        ? cfg.welcomeEmbed.footer
+        : cfg.welcomeEmbed?.footer?.text || '';
+
+    const modal = new ModalBuilder()
+        .setCustomId('greet_cfg_welcome_footer')
+        .setTitle('Edit Welcome Footer')
+        .addComponents(
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('footer_input')
+                    .setLabel('Footer Text (leave blank to remove)')
+                    .setStyle(TextInputStyle.Short)
+                    .setValue(currentFooter)
+                    .setMaxLength(2048)
+                    .setRequired(false)
+                    .setPlaceholder('Welcome to {server}'),
+            ),
+        );
+
+    try {
+        await selectInteraction.showModal(modal);
+    } catch {
+        return;
+    }
+
+    const submitted = await selectInteraction
+        .awaitModalSubmit({
+            filter: i =>
+                i.customId === 'greet_cfg_welcome_footer' && i.user.id === selectInteraction.user.id,
+            time: 120_000,
+        })
+        .catch(() => null);
+
+    if (!submitted) return;
+
+    const footerText = submitted.fields.getTextInputValue('footer_input').trim();
+    const nextWelcomeEmbed = { ...(cfg.welcomeEmbed || {}) };
+
+    if (footerText) {
+        nextWelcomeEmbed.footer = footerText;
+    } else {
+        delete nextWelcomeEmbed.footer;
+    }
+
+    cfg.welcomeEmbed = nextWelcomeEmbed;
+    await saveWelcomeConfig(client, guildId, cfg);
+
+    await submitted.reply({
+        embeds: [
+            successEmbed(
+                'Welcome Footer Updated',
+                footerText ? `Footer set to \`${footerText}\`.` : 'Welcome footer removed.',
+            ),
+        ],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    await refreshDashboard(rootInteraction, cfg, guildId);
+}
+
+async function handleGoodbyeFooter(selectInteraction, rootInteraction, cfg, guildId, client) {
+    const currentFooter = typeof cfg.leaveEmbed?.footer === 'string'
+        ? cfg.leaveEmbed.footer
+        : cfg.leaveEmbed?.footer?.text || '';
+
+    const modal = new ModalBuilder()
+        .setCustomId('greet_cfg_goodbye_footer')
+        .setTitle('Edit Goodbye Footer')
+        .addComponents(
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('footer_input')
+                    .setLabel('Footer Text (leave blank to remove)')
+                    .setStyle(TextInputStyle.Short)
+                    .setValue(currentFooter)
+                    .setMaxLength(2048)
+                    .setRequired(false)
+                    .setPlaceholder('Goodbye from {server}'),
+            ),
+        );
+
+    try {
+        await selectInteraction.showModal(modal);
+    } catch {
+        return;
+    }
+
+    const submitted = await selectInteraction
+        .awaitModalSubmit({
+            filter: i =>
+                i.customId === 'greet_cfg_goodbye_footer' && i.user.id === selectInteraction.user.id,
+            time: 120_000,
+        })
+        .catch(() => null);
+
+    if (!submitted) return;
+
+    const footerText = submitted.fields.getTextInputValue('footer_input').trim();
+    const nextLeaveEmbed = { ...(cfg.leaveEmbed || {}) };
+
+    if (footerText) {
+        nextLeaveEmbed.footer = footerText;
+    } else {
+        delete nextLeaveEmbed.footer;
+    }
+
+    cfg.leaveEmbed = nextLeaveEmbed;
+    await saveWelcomeConfig(client, guildId, cfg);
+
+    await submitted.reply({
+        embeds: [
+            successEmbed(
+                'Goodbye Footer Updated',
+                footerText ? `Footer set to \`${footerText}\`.` : 'Goodbye footer removed.',
+            ),
+        ],
+        flags: MessageFlags.Ephemeral,
+    });
+
+    await refreshDashboard(rootInteraction, cfg, guildId);
+}
