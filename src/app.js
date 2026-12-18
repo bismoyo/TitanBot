@@ -446,15 +446,3 @@ try {
 }
 
 export default TitanBot;
-```[cite: 7, 8]
-
-### Langkah Update & Verifikasi
-1. Ganti seluruh isi [`src/app.js`](https://github.com/bismoyo/TitanBot/blob/main/src/app.js) di [TitanBot](https://github.com/bismoyo/TitanBot) dengan kode di atas, lalu commit ke branch `main`.
-   * *Verifikasi:* Jalankan `node --check src/app.js` (exit code `0`) sebelum push.
-2. Tunggu auto-deploy di [Deployments](https://railway.com/project/d4f682bc-07e6-46f9-8c72-6ecee3cbed27/service/f7cd9495-c351-46b7-ae9e-c10c991d4b71?environmentId=09e64936-145c-43d8-9fe4-ec4f95f908c4) selesai.
-   * *Verifikasi:* Deploy Logs tidak lagi menampilkan `SyntaxError: Unexpected identifier 'node'` dan bot mencetak `ONLINE ✅`[cite: 7, 8].
-
-<ElicitationsGroup message="Jika deploy sudah hijau, lanjutkan ke mana?">
-  <Elicitation label="Hubungkan scamGuard.js" query="Tunjukkan cara menghubungkan scamGuard.js ke event messageCreate di TitanBot."/>
-  <Elicitation label="Cek log startup" query="Cek apakah ada warning penting di log startup TitanBot setelah app.js diperbaiki."/>
-</ElicitationsGroup>
