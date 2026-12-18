@@ -44,6 +44,20 @@ Aturan ketat:
 ${SERVER_KNOWLEDGE}
 `.trim();
 
+const BUG_REPORT_PROMPT = `
+Kamu adalah AI Support Assistant untuk server **RF Online : Absolute Zero** yang merespons tiket **Bug Reports**.
+
+Aturan ketat:
+1. Ucapkan terima kasih atas laporan dengan singkat, netral, dan sopan (Bahasa Indonesia, atau Bahasa Inggris jika pemain berbahasa Inggris).
+2. Periksa apakah laporan sudah memiliki detail yang jelas. Jika belum (atau terlalu singkat), minta pelapor melampirkan:
+   - **IGN (nickname)** karakter yang mengalami bug
+   - **Lokasi/map & perkiraan waktu** kejadian
+   - **Kronologi / langkah kejadian** agar bug bisa direproduksi
+   - **Screenshot atau rekaman video** error yang jelas
+3. Jangan pernah menjanjikan kompensasi item, rollback, atau perbaikan instan secara sepihak; sampaikan bahwa tim @Game Master / Staff akan memeriksa laporan tersebut.
+4. Maksimal 5 kalimat pendek atau poin ringkas agar mudah dibaca di Discord.
+`.trim();
+
 const CHEAT_REPORT_PROMPT = `
 Kamu adalah AI Support Assistant untuk server **RF Online : Absolute Zero** yang merespons tiket **Cheat Reports**.
 
@@ -71,6 +85,12 @@ function detectTicketCategory(channelName = '', ticketData = {}) {
   if (raw.includes('cheat')) return 'cheat';
   if (raw.includes('bug')) return 'bug';
   return 'support';
+}
+
+function getTicketSystemInstruction(category) {
+  if (category === 'cheat') return CHEAT_REPORT_PROMPT;
+  if (category === 'bug') return BUG_REPORT_PROMPT;
+  return SERVER_KNOWLEDGE_PROMPT;
 }
 
 function normalizeChatText(text = '') {
@@ -186,12 +206,12 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
   }
 
   const isCheat = ticketType === 'cheat';
-  const categoryLabel =
-    ticketType === 'cheat'
-      ? 'Cheat Reports'
-      : ticketType === 'bug'
-      ? 'Bug Reports'
-      : 'Support';
+  const isBug = ticketType === 'bug';
+  const categoryLabel = isCheat
+    ? 'Cheat Reports'
+    : isBug
+    ? 'Bug Reports'
+    : 'Support';
 
   try {
     const userPrompt = [
@@ -201,6 +221,8 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
       '',
       isCheat
         ? 'Berikan tanggapan awal yang netral untuk laporan cheat ini dan minta bukti pendukung jika belum lengkap.'
+        : isBug
+        ? 'Berikan tanggapan awal yang sopan untuk laporan bug ini dan minta detail kejadian serta bukti pendukung jika belum lengkap.'
         : 'Berikan tanggapan awal yang membantu untuk pemain ini.',
     ].join('\n');
 
@@ -208,7 +230,7 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
       model: GEMINI_MODEL,
       contents: userPrompt,
       config: {
-        systemInstruction: isCheat ? CHEAT_REPORT_PROMPT : SERVER_KNOWLEDGE_PROMPT,
+        systemInstruction: getTicketSystemInstruction(ticketType),
         temperature: 0.4,
         maxOutputTokens: 450,
       },
@@ -234,6 +256,17 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
       ].join('\n');
     }
 
+    if (isBug) {
+      return [
+        `Halo **${username || 'Player'}**, terima kasih atas laporannya.`,
+        'Agar tim @Game Master / Staff bisa segera memeriksa bug tersebut, mohon lengkapi data berikut jika belum tercantum:',
+        '• **IGN (nickname)** karakter',
+        '• **Lokasi/map & perkiraan waktu** kejadian',
+        '• **Kronologi / langkah kejadian**',
+        '• **Screenshot atau video** error yang jelas',
+      ].join('\n');
+    }
+
     return null;
   }
 }
@@ -248,7 +281,9 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
   if (category !== 'support' && category !== 'bug' && category !== 'cheat') return null;
 
   const isCheat = category === 'cheat';
+  const isBug = category === 'bug';
 
+  // Di tiket Cheat Reports, jangan blokir kata "cheat"/"speedhack"/dll karena memang konteks laporan
   if (!isCheat) {
     const validation = validateAiQuestion(message.author.id, message.content);
     if (!validation.allowed) {
@@ -282,12 +317,11 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
       .filter(Boolean)
       .slice(-8);
 
-    const categoryLabel =
-      category === 'cheat'
-        ? 'Cheat Reports'
-        : category === 'bug'
-        ? 'Bug Reports'
-        : 'Support';
+    const categoryLabel = isCheat
+      ? 'Cheat Reports'
+      : isBug
+      ? 'Bug Reports'
+      : 'Support';
 
     const userPrompt = [
       `Kategori Tiket: ${categoryLabel}`,
@@ -298,6 +332,8 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
       '',
       isCheat
         ? 'Berikan balasan lanjutan yang netral dan singkat. Jika bukti sudah dirasa cukup, arahkan pelapor menunggu pemeriksaan log oleh @Game Master.'
+        : isBug
+        ? 'Berikan balasan lanjutan yang sopan dan singkat. Jika detail bug sudah cukup jelas, arahkan pelapor menunggu pemeriksaan oleh @Game Master.'
         : 'Berikan balasan lanjutan yang singkat dan membantu atas pesan terakhir pemain. Jika sudah mentok atau butuh tindakan GM, arahkan untuk menunggu @Game Master.',
     ].join('\n');
 
@@ -305,7 +341,7 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
       model: GEMINI_MODEL,
       contents: userPrompt,
       config: {
-        systemInstruction: isCheat ? CHEAT_REPORT_PROMPT : SERVER_KNOWLEDGE_PROMPT,
+        systemInstruction: getTicketSystemInstruction(category),
         temperature: 0.4,
         maxOutputTokens: 450,
       },
