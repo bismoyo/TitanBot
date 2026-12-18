@@ -8,72 +8,27 @@ const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const FORBIDDEN_TOPICS_AND_WORDS = [
   // Topik terlarang (RMT, cheat, eksploitasi)
-  'rmt',
-  'real money trade',
-  'wts',
-  'wtb',
-  'jual beli akun',
-  'jual akun',
-  'beli akun',
-  'jual dalant',
-  'jual disena',
-  'jual cp',
-  'joki akun',
-  'cheat',
-  'cheater',
-  'cit',
-  'ngecit',
-  'speedhack',
-  'speed hack',
-  'wallhack',
-  'flyhack',
-  'dupe',
-  'duplikasi item',
-  'bug abuse',
-  'inject',
-  'bypass',
+  'rmt', 'real money trade', 'wts', 'wtb',
+  'jual beli akun', 'jual akun', 'beli akun',
+  'jual dalant', 'jual disena', 'jual cp', 'joki akun',
+  'cheat', 'cheater', 'cit', 'ngecit',
+  'speedhack', 'speed hack', 'wallhack', 'flyhack',
+  'dupe', 'duplikasi item', 'bug abuse', 'inject', 'bypass',
+
   // Kata kasar umum & variasi
-  'anjing',
-  'anying',
-  'anjeng',
-  'anjg',
-  'anjir',
-  'bjir',
-  'bangsat',
-  'bgst',
-  'bangst',
-  'bngsat',
-  'kontol',
-  'kntl',
-  'kntol',
-  'kontl',
-  'memek',
-  'mmk',
-  'memk',
-  'mmek',
-  'ngentod',
-  'ngtd',
-  'ngentd',
-  'ngntod',
-  'ngentot',
-  'bajingan',
-  'bjingan',
-  'bjngan',
-  'bajingn',
-  'bajngan',
-  'tll',
-  'tolol',
-  'tlol',
-  'goblok',
-  'gblk',
-  'golblok',
-  'gblok',
-  'goblk',
+  'anjing', 'anying', 'anjeng', 'anjg', 'anjir', 'bjir',
+  'bangsat', 'bgst', 'bangst', 'bngsat',
+  'kontol', 'kntl', 'kntol', 'kontl',
+  'memek', 'mmk', 'memk', 'mmek',
+  'ngentod', 'ngtd', 'ngentd', 'ngntod', 'ngentot',
+  'bajingan', 'bjingan', 'bjngan', 'bajingn', 'bajngan',
+  'tll', 'tolol', 'tlol',
+  'goblok', 'gblk', 'golblok', 'gblok', 'goblk',
 ];
 
 const SERVER_KNOWLEDGE_PROMPT = `
 Kamu adalah asisten AI resmi untuk server **RF Online : Absolute Zero**.
-Tugasmu memberikan respons yang ramah, singkat, dan membantu baik di dalam tiket (Support / Bug Reports) maupun saat pemain bertanya melalui /ask.
+Tugasmu memberikan respons yang ramah, singkat, dan membantu baik di dalam tiket (Support / Bug Reports / Cheat Reports) maupun saat pemain bertanya melalui /ask.
 
 Aturan ketat:
 1. Jawab menggunakan Bahasa Indonesia yang santai, sopan, dan jelas (atau Bahasa Inggris jika pemain bertanya dalam Bahasa Inggris).
@@ -87,6 +42,19 @@ Aturan ketat:
 
 === PANDUAN TEKNIS & BANTUAN ===
 ${SERVER_KNOWLEDGE}
+`.trim();
+
+const CHEAT_REPORT_PROMPT = `
+Kamu adalah AI Support Assistant untuk server **RF Online : Absolute Zero** yang merespons tiket **Cheat Reports**.
+
+Aturan ketat:
+1. Ucapkan terima kasih atas laporan dengan singkat, netral, dan sopan (Bahasa Indonesia, atau Bahasa Inggris jika pemain berbahasa Inggris).
+2. Periksa apakah laporan sudah memiliki bukti lengkap. Jika belum, minta pelapor melampirkan:
+   - **IGN (nickname)** karakter yang dilaporkan
+   - **Perkiraan waktu & lokasi/map** kejadian
+   - **Screenshot atau rekaman video** yang jelas
+3. Jangan pernah menuduh, memvonis, atau menjanjikan ban otomatis; sampaikan bahwa tim @Game Master / Staff akan memverifikasi log server terlebih dahulu.
+4. Maksimal 5 kalimat pendek atau poin ringkas agar mudah dibaca di Discord.
 `.trim();
 
 function formatAiError(error) {
@@ -125,7 +93,6 @@ export function containsForbiddenChatContent(text) {
   if (!trimmed) return { blocked: false, keyword: null };
 
   const normalized = normalizeChatText(trimmed);
-
   const matchedKeyword = FORBIDDEN_TOPICS_AND_WORDS.find((word) => {
     const cleanWord = normalizeChatText(word);
     const wordBoundaryRegex = new RegExp(
@@ -172,7 +139,6 @@ export function validateAiQuestion(userId, text) {
   }
 
   const trimmed = (text || '').trim();
-
   if (trimmed.length < 3) {
     return {
       allowed: false,
@@ -202,8 +168,7 @@ export function validateAiQuestion(userId, text) {
     return {
       allowed: false,
       reason: `FORBIDDEN_CONTENT:${forbiddenCheck.keyword}`,
-      userMessage:
-        '⛔ Pertanyaan ditolak karena mengandung kata kasar atau topik yang dilarang (RMT / cheat / eksploitasi). Jika ingin melapor pelanggaran, silakan gunakan tiket laporan resmi.',
+      userMessage: '⛔ Pertanyaan ditolak karena mengandung kata kasar atau topik yang dilarang (RMT / cheat / eksploitasi). Jika ingin melapor pelanggaran, silakan gunakan tiket laporan resmi.',
     };
   }
 
@@ -216,25 +181,34 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
     return null;
   }
 
-  if (ticketType !== 'support' && ticketType !== 'bug') {
+  if (ticketType !== 'support' && ticketType !== 'bug' && ticketType !== 'cheat') {
     return null;
   }
 
+  const isCheat = ticketType === 'cheat';
+  const categoryLabel =
+    ticketType === 'cheat'
+      ? 'Cheat Reports'
+      : ticketType === 'bug'
+      ? 'Bug Reports'
+      : 'Support';
+
   try {
-    const categoryLabel = ticketType === 'bug' ? 'Bug Reports' : 'Support';
     const userPrompt = [
       `Kategori Tiket: ${categoryLabel}`,
       `Nama Pemain: ${username}`,
       `Keluhan / Alasan Tiket: ${reason}`,
       '',
-      'Berikan tanggapan awal yang membantu untuk pemain ini.',
+      isCheat
+        ? 'Berikan tanggapan awal yang netral untuk laporan cheat ini dan minta bukti pendukung jika belum lengkap.'
+        : 'Berikan tanggapan awal yang membantu untuk pemain ini.',
     ].join('\n');
 
     const response = await ai.models.generateContent({
       model: GEMINI_MODEL,
       contents: userPrompt,
       config: {
-        systemInstruction: SERVER_KNOWLEDGE_PROMPT,
+        systemInstruction: isCheat ? CHEAT_REPORT_PROMPT : SERVER_KNOWLEDGE_PROMPT,
         temperature: 0.4,
         maxOutputTokens: 450,
       },
@@ -249,6 +223,17 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
     return text.length > 1800 ? `${text.slice(0, 1797)}...` : text;
   } catch (error) {
     logger.error(`Failed to generate Gemini AI ticket response (${ticketType}): ${formatAiError(error)}`);
+
+    if (isCheat) {
+      return [
+        `Halo **${username || 'Player'}**, terima kasih atas laporannya.`,
+        'Agar tim @Game Master / Staff bisa segera memverifikasi log server, mohon lengkapi data berikut jika belum tercantum:',
+        '• **IGN (nickname)** terlapor',
+        '• **Waktu & lokasi/map** kejadian',
+        '• **Screenshot atau video** bukti yang jelas',
+      ].join('\n');
+    }
+
     return null;
   }
 }
@@ -256,17 +241,22 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
 export async function generateTicketFollowUpReply({ channel, ticketData, message }) {
   if (!ai) return null;
   if (!ticketData || ticketData.status !== 'open') return null;
-
   if (ticketData.claimedBy || ticketData.claimerId || ticketData.claimed) return null;
-
   if (message.author.id !== ticketData.userId) return null;
 
   const category = detectTicketCategory(channel?.name, ticketData);
-  if (category !== 'support' && category !== 'bug') return null;
+  if (category !== 'support' && category !== 'bug' && category !== 'cheat') return null;
 
-  const validation = validateAiQuestion(message.author.id, message.content);
-  if (!validation.allowed) {
-    logger.info(`Ticket AI blocked message from ${message.author.tag} (${validation.reason})`);
+  const isCheat = category === 'cheat';
+
+  // Di tiket Cheat Reports, jangan blokir kata "cheat"/"speedhack"/dll karena memang konteks laporan
+  if (!isCheat) {
+    const validation = validateAiQuestion(message.author.id, message.content);
+    if (!validation.allowed) {
+      logger.info(`Ticket AI blocked message from ${message.author.tag} (${validation.reason})`);
+      return null;
+    }
+  } else if (getBannedAiUserIds().has(message.author.id)) {
     return null;
   }
 
@@ -277,6 +267,7 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
     const aiReplyCount = history.filter(
       (m) => m.author?.id === channel.client.user?.id && m.embeds?.[0]?.title === '🤖 AI Support Assistant'
     ).length;
+
     if (aiReplyCount >= 4) return null;
 
     const transcriptLines = history
@@ -292,7 +283,13 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
       .filter(Boolean)
       .slice(-8);
 
-    const categoryLabel = category === 'bug' ? 'Bug Reports' : 'Support';
+    const categoryLabel =
+      category === 'cheat'
+        ? 'Cheat Reports'
+        : category === 'bug'
+        ? 'Bug Reports'
+        : 'Support';
+
     const userPrompt = [
       `Kategori Tiket: ${categoryLabel}`,
       `Alasan Awal Tiket: ${ticketData.reason || '-'}`,
@@ -300,14 +297,16 @@ export async function generateTicketFollowUpReply({ channel, ticketData, message
       'Riwayat Percakapan Terakhir:',
       ...transcriptLines,
       '',
-      'Berikan balasan lanjutan yang singkat dan membantu atas pesan terakhir pemain. Jika sudah mentok atau butuh tindakan GM, arahkan untuk menunggu @Game Master.',
+      isCheat
+        ? 'Berikan balasan lanjutan yang netral dan singkat. Jika bukti sudah dirasa cukup, arahkan pelapor menunggu pemeriksaan log oleh @Game Master.'
+        : 'Berikan balasan lanjutan yang singkat dan membantu atas pesan terakhir pemain. Jika sudah mentok atau butuh tindakan GM, arahkan untuk menunggu @Game Master.',
     ].join('\n');
 
     const response = await ai.models.generateContent({
       model: GEMINI_MODEL,
       contents: userPrompt,
       config: {
-        systemInstruction: SERVER_KNOWLEDGE_PROMPT,
+        systemInstruction: isCheat ? CHEAT_REPORT_PROMPT : SERVER_KNOWLEDGE_PROMPT,
         temperature: 0.4,
         maxOutputTokens: 450,
       },
@@ -352,8 +351,8 @@ export async function generateChannelChatReply({
     const modeLabel = interaction
       ? 'Slash Command /ask (Ephemeral)'
       : isDedicatedAiChannel
-        ? 'Channel Tanya-Jawab / FAQ Khusus'
-        : 'Global Chat';
+      ? 'Channel Tanya-Jawab / FAQ Khusus'
+      : 'Global Chat';
 
     const userPrompt = [
       `Lokasi: #${channelName} (${modeLabel})`,
