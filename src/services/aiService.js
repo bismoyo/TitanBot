@@ -249,7 +249,7 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
     if (isCheat) {
       return [
         `Halo **${username || 'Player'}**, terima kasih atas laporannya.`,
-        'Agar tim Game Master / Staff bisa segera memverifikasi log server, mohon lengkapi data berikut jika belum tercantum:',
+        'Agar tim @Game Master / Staff bisa segera memverifikasi log server, mohon lengkapi data berikut jika belum tercantum:',
         '• **IGN (nickname)** terlapor',
         '• **Waktu & lokasi/map** kejadian',
         '• **Screenshot atau video** bukti yang jelas',
@@ -259,7 +259,7 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
     if (isBug) {
       return [
         `Halo **${username || 'Player'}**, terima kasih atas laporannya.`,
-        'Agar tim Game Master / Staff bisa segera memeriksa bug tersebut, mohon lengkapi data berikut jika belum tercantum:',
+        'Agar tim @Game Master / Staff bisa segera memeriksa bug tersebut, mohon lengkapi data berikut jika belum tercantum:',
         '• **IGN (nickname)** karakter',
         '• **Lokasi/map & perkiraan waktu** kejadian',
         '• **Kronologi / langkah kejadian**',
