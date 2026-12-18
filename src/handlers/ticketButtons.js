@@ -264,45 +264,23 @@ const createTicketModalHandler = {
         ticketType
       );
 
-      if (channel) {
-        const autoMsgByType = {
-          donation: config.ticketAutoMsgDonation,
-          bug: config.ticketAutoMsgBug,
-          cheat: config.ticketAutoMsgCheat,
-        };
-        const typeLabel = TICKET_TYPES[ticketType]?.label || 'Support';
-        const staffMention = config.ticketStaffRoleId ? ` <@&${config.ticketStaffRoleId}>` : '';
-        const customAutoMsg = autoMsgByType[ticketType]?.trim();
+      if (channel && (ticketType === 'support' || ticketType === 'bug')) {
+        await channel.sendTyping().catch(() => {});
 
-        await channel.send({
-          content: `Hello ${interaction.user}, thank you for using our support ticket service (**${typeLabel}**).${staffMention}`,
-          allowedMentions: config.ticketStaffRoleId
-            ? { roles: [config.ticketStaffRoleId], users: [interaction.user.id] }
-            : { users: [interaction.user.id] },
-        }).catch(() => {});
+        const aiReply = await generateTicketInitialReply({
+          ticketType,
+          reason,
+          username: interaction.user.username,
+        });
 
-        await channel.send({
-          content: customAutoMsg || 'Please wait a moment, our staff will respond to your ticket shortly.',
-        }).catch(() => {});
+        if (aiReply) {
+          const aiEmbed = applyGuildFooter(createEmbed({
+            title: '🤖 AI Support Assistant',
+            description: aiReply,
+            color: 0x3498db,
+          }), interaction.guild);
 
-        if (ticketType === 'support' || ticketType === 'bug') {
-          await channel.sendTyping().catch(() => {});
-
-          const aiReply = await generateTicketInitialReply({
-            ticketType,
-            reason,
-            username: interaction.user.username,
-          });
-
-          if (aiReply) {
-            const aiEmbed = applyGuildFooter(createEmbed({
-              title: '🤖 AI Support Assistant',
-              description: aiReply,
-              color: 0x3498db,
-            }), interaction.guild);
-
-            await channel.send({ embeds: [aiEmbed] }).catch(() => {});
-          }
+          await channel.send({ embeds: [aiEmbed] }).catch(() => {});
         }
       }
 
@@ -590,3 +568,4 @@ export {
   deleteTicketHandler,
   ticketViewTranscriptHandler
 };
+```[cite: 10]
