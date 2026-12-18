@@ -1,6 +1,6 @@
 import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed } from '../utils/embeds.js';
-import { createTicket, closeTicket, claimTicket, updateTicketPriority, getSavedTicketTranscript } from '../services/ticket.js';
+import { createTicket, closeTicket, claimTicket, updateTicketPriority, getSavedTicketTranscript, getUserTicketCount, unclaimTicket, reopenTicket, deleteTicket } from '../services/ticket.js';
 import { generateTicketInitialReply } from '../services/aiService.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { logger } from '../utils/logger.js';
@@ -188,8 +188,6 @@ const createTicketHandler = {
 
       const config = await getGuildConfig(client, interaction.guildId);
       const maxTicketsPerUser = config.maxTicketsPerUser || 3;
-
-      const { getUserTicketCount } = await import('../services/ticket.js');
       const currentTicketCount = await getUserTicketCount(interaction.guildId, interaction.user.id);
 
       if (currentTicketCount >= maxTicketsPerUser) {
@@ -444,7 +442,6 @@ const unclaimTicketHandler = {
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
-      const { unclaimTicket } = await import('../services/ticket.js');
       await unclaimTicket(interaction.channel, interaction.member);
       await interaction.editReply({ embeds: [applyGuildFooter(successEmbed('Ticket Unclaimed', 'This ticket has been unclaimed.'), interaction.guild)] });
     } catch (error) {
@@ -469,7 +466,6 @@ const reopenTicketHandler = {
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
-      const { reopenTicket } = await import('../services/ticket.js');
       const { openCategoryMoveFailed } = await reopenTicket(interaction.channel, interaction.member);
       let reopenMessage = 'This ticket has been reopened.';
       if (openCategoryMoveFailed) {
@@ -498,7 +494,6 @@ const deleteTicketHandler = {
       const deferSuccess = await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
       if (!deferSuccess) return;
 
-      const { deleteTicket } = await import('../services/ticket.js');
       await deleteTicket(interaction.channel, interaction.member);
       await interaction.editReply({ embeds: [applyGuildFooter(successEmbed('Ticket Deleted', 'This ticket will be deleted shortly.'), interaction.guild)] });
     } catch (error) {
@@ -568,4 +563,3 @@ export {
   deleteTicketHandler,
   ticketViewTranscriptHandler
 };
-```[cite: 10]
