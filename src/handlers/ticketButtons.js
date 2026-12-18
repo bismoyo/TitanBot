@@ -262,7 +262,7 @@ const createTicketModalHandler = {
         ticketType
       );
 
-      if (channel && (ticketType === 'support' || ticketType === 'bug')) {
+      if (channel && (ticketType === 'support' || ticketType === 'bug' || ticketType === 'cheat')) {
         await channel.sendTyping().catch(() => {});
 
         const aiReply = await generateTicketInitialReply({
