@@ -381,6 +381,7 @@ function normalizeWelcomeConfig(raw = {}) {
         welcomeEmbed,
         welcomePing: Boolean(base.welcomePing),
         welcomeImage: base.welcomeImage ?? null,
+        welcomeImagePath: base.welcomeImagePath ?? null,
         goodbyeEnabled: Boolean(base.goodbyeEnabled),
         goodbyeChannelId,
         leaveMessage,
