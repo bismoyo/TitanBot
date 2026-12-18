@@ -1,6 +1,8 @@
 import { Events, MessageFlags } from 'discord.js';
 import { logger } from '../utils/logger.js';
-import { getGuildConfig } from '../services/config/guildConfig.js';
+import { getGuildConfig, updateGuildConfig } from '../services/config/guildConfig.js';
+import { updateWelcomeConfig } from '../utils/database.js';
+import { saveWelcomeImageFromSource } from '../utils/welcomeImageStorage.js';
 import {
   getBotMessage,
   isBotOwner,
@@ -208,7 +210,7 @@ export default {
           }
 
           const focusedOption = interaction.options.getFocused(true);
-          
+
           if (interaction.commandName === 'apply' && focusedOption.name === 'application') {
             try {
               const { getApplicationRoles } = await import('../utils/database.js');
@@ -216,10 +218,10 @@ export default {
               const roleName = interaction.options.getString('application', false);
 
               const filtered = roles.filter(role =>
-                role.enabled !== false && 
+                role.enabled !== false &&
                 role.name.toLowerCase().startsWith(roleName?.toLowerCase() || '')
               );
-              
+
               await interaction.respond(
                 filtered.slice(0, 25).map(role => ({
                   name: `${role.name}${role.enabled === false ? ' (disabled)' : ''}`,
@@ -243,7 +245,7 @@ export default {
               const filtered = roles.filter(role =>
                 role.name.toLowerCase().startsWith(appName?.toLowerCase() || '')
               );
-              
+
               await interaction.respond(
                 filtered.slice(0, 25).map(role => ({
                   name: `${role.name}${role.enabled === false ? ' (disabled)' : ''}`,
@@ -263,9 +265,9 @@ export default {
               const { getAllReactionRoleMessages, deleteReactionRoleMessage } = await import('../services/reactionRoleService.js');
               const guildId = interaction.guildId;
               const guild = interaction.guild;
-              
+
               let panels = await getAllReactionRoleMessages(client, guildId);
-              
+
               if (!panels || panels.length === 0) {
                 await interaction.respond([]);
                 return;
@@ -276,13 +278,13 @@ export default {
                 if (!panel.messageId || !panel.channelId) {
                   continue;
                 }
-                
+
                 const channel = guild.channels.cache.get(panel.channelId);
                 if (!channel) {
                   await deleteReactionRoleMessage(client, guildId, panel.messageId).catch(() => {});
                   continue;
                 }
-                
+
                 const msg = await channel.messages.fetch(panel.messageId).catch(() => null);
                 if (!msg) {
                   await deleteReactionRoleMessage(client, guildId, panel.messageId).catch(() => {});
@@ -290,24 +292,24 @@ export default {
                 }
                 validPanels.push(panel);
               }
-              
+
               if (validPanels.length === 0) {
                 await interaction.respond([]);
                 return;
               }
-              
+
               const choices = await Promise.all(
                 validPanels.slice(0, 25).map(async panel => {
                   try {
                     const channel = guild.channels.cache.get(panel.channelId);
                     if (!channel) return null;
-                    
+
                     const msg = await channel.messages.fetch(panel.messageId).catch(() => null);
                     if (!msg) return null;
-                    
+
                     const title = msg?.embeds?.[0]?.title ?? 'Untitled Panel';
                     const channelName = channel?.name ?? 'unknown';
-                    
+
                     return {
                       name: `${title} (${channelName})`.substring(0, 100),
                       value: panel.messageId
@@ -317,7 +319,7 @@ export default {
                   }
                 })
               );
-              
+
               const validChoices = choices.filter(c => c !== null);
               await interaction.respond(validChoices);
             } catch (error) {
@@ -435,6 +437,61 @@ export default {
             }, interactionTraceContext));
           }
         } else if (interaction.isModalSubmit()) {
+          if (interaction.customId.startsWith('welcome_image_modal:')) {
+            try {
+              await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+              const uploadedFile =
+                interaction.fields.getUploadedFiles?.('welcome_file')?.first() ?? null;
+
+              let inputUrl = '';
+              try {
+                inputUrl = interaction.fields.getTextInputValue('welcome_url')?.trim() ?? '';
+              } catch {
+                inputUrl = '';
+              }
+
+              if (!uploadedFile && !inputUrl) {
+                await interaction.editReply({
+                  content: 'Tidak ada file atau URL baru. Gambar welcome lama tetap dipertahankan.',
+                });
+                return;
+              }
+
+              const saved = await saveWelcomeImageFromSource({
+                guildId: interaction.guildId,
+                uploadedFile,
+                imageUrl: inputUrl,
+              });
+
+              await updateWelcomeConfig(client, interaction.guildId, {
+                welcomeImagePath: saved.relativePath,
+                welcomeImage: null,
+              });
+
+              await updateGuildConfig(
+                client,
+                interaction.guildId,
+                {
+                  welcomeImagePath: saved.relativePath,
+                  welcomeImageUrl: null,
+                },
+                interactionTraceContext
+              );
+
+              await interaction.editReply({
+                content: `Welcome image tersimpan permanen: \`${saved.relativePath}\`.`,
+              });
+            } catch (error) {
+              await handleInteractionError(interaction, error, withTraceContext({
+                type: 'modal',
+                customId: interaction.customId,
+                handler: 'welcome_image_modal',
+              }, interactionTraceContext));
+            }
+            return;
+          }
+
           if (interaction.customId.startsWith('donation_form_modal:')) {
             const [, ...args] = interaction.customId.split(':');
             try {
