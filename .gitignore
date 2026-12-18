@@ -12,6 +12,8 @@ lerna-debug.log*
 attached_assets/
 assets/welcome/*
 !assets/welcome/.gitkeep
+assets/ticket/*
+!assets/ticket/.gitkeep
 
 # Configuration and cache files
 .config/
@@ -146,9 +148,3 @@ dist
 # Database backup artifacts
 backups/
 *.dump
-```[cite: 15]
-
-<ElicitationsGroup message="Langkah berikutnya:">
-  <Elicitation label="Cek docker-compose.yml" query="Apakah docker-compose.yml sudah mount folder assets/welcome ke /usr/src/app/assets/welcome?"/>
-  <Elicitation label="Tes welcome join" query="Bagaimana cara memverifikasi welcome image tidak hilang setelah restart replica?"/>
-</ElicitationsGroup>
