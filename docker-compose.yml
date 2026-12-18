@@ -22,8 +22,13 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-warn}
       - PORT=3000
       - WEB_HOST=0.0.0.0
+      - WELCOME_ASSETS_DIR=/usr/src/app/assets/welcome
+      - TICKET_ASSETS_DIR=/usr/src/app/assets/ticket
     ports:
       - "${PORT:-3000}:3000"
+    volumes:
+      - ./assets/welcome:/usr/src/app/assets/welcome
+      - ./assets/ticket:/usr/src/app/assets/ticket
     depends_on:
       db:
         condition: service_healthy
@@ -73,3 +78,4 @@ networks:
 
 volumes:
   postgres_data:
+```[cite: 2, 7]
