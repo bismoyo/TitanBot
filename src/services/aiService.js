@@ -249,7 +249,7 @@ export async function generateTicketInitialReply({ ticketType, reason, username 
     if (isCheat) {
       return [
         `Halo **${username || 'Player'}**, terima kasih atas laporannya.`,
-        'Agar tim @Game Master / Staff bisa segera memverifikasi log server, mohon lengkapi data berikut jika belum tercantum:',
+        'Agar tim Game Master / Staff bisa segera memverifikasi log server, mohon lengkapi data berikut jika belum tercantum:',
         '• **IGN (nickname)** terlapor',
         '• **Waktu & lokasi/map** kejadian',
         '• **Screenshot atau video** bukti yang jelas',
