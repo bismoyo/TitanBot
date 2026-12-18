@@ -10,11 +10,11 @@ import {
 } from 'discord.js';
 import { getColor, botConfig } from '../config/bot.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
-import { getWelcomeConfig } from '../utils/database.js';
+import { getWelcomeConfig, setBirthday as dbSetBirthday } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
+import { buildWelcomeImageAttachment } from '../utils/welcomeImageStorage.js';
 import { EVENT_TYPES } from '../services/loggingService.js';
 import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inviteTrackerService.js';
-import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
 
 const ROLE_SWITCH_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 jam
@@ -172,9 +172,25 @@ export default {
               embed.setTimestamp();
             }
 
-            if (welcomeConfig.welcomeImage) {
+            const files = [];
+            const storedImagePath = welcomeConfig.welcomeImagePath || config?.welcomeImagePath || null;
+            const localAsset = buildWelcomeImageAttachment({
+              guildId: guild.id,
+              storedPath: storedImagePath,
+            });
+
+            if (localAsset) {
+              files.push(localAsset.attachment);
+              embed.setImage(`attachment://${localAsset.fileName}`);
+            } else if (
+              welcomeConfig.welcomeImage &&
+              !welcomeConfig.welcomeImage.includes('/ephemeral-attachments/')
+            ) {
               embed.setImage(welcomeConfig.welcomeImage);
-            } else if (welcomeConfig.welcomeEmbed?.image?.url) {
+            } else if (
+              welcomeConfig.welcomeEmbed?.image?.url &&
+              !welcomeConfig.welcomeEmbed.image.url.includes('/ephemeral-attachments/')
+            ) {
               embed.setImage(welcomeConfig.welcomeEmbed.image.url);
             }
 
@@ -200,6 +216,7 @@ export default {
               content: messageContent,
               embeds: [embed],
               components: [row],
+              files,
             });
 
             const collector = sentWelcome.createMessageComponentCollector({
