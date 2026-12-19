@@ -225,6 +225,25 @@ class TitanBot extends Client {
       });
     });
 
+    app.get('/api/rpc', (req, res) => {
+      const { username } = req.query;
+      const cleanName = typeof username === 'string' ? username.trim().slice(0, 32) : '';
+
+      res.status(200).json({
+        serverName: 'RF Online : Absolute Zero',
+        details: cleanName ? `Player: ${cleanName}` : 'Bermain di Server Utama',
+        state: 'Online • Server Aktif',
+        largeImageKey: 'logo_game',
+        largeImageText: 'Absolute Zero',
+        smallImageKey: 'icon_online',
+        smallImageText: 'Server Online',
+        buttons: [
+          { label: 'Main Sekarang', url: 'https://website-game-anda.com' },
+          { label: 'Join Discord', url: 'https://discord.gg/QnWNz2dKCE' },
+        ],
+      });
+    });
+
     const startServer = (port, attempt = 0) => {
       let hasStartedListening = false;
       const server = app.listen(port, host, () => {
