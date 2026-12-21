@@ -7,12 +7,14 @@ import {
   ButtonStyle,
   ComponentType,
   MessageFlags,
+  AttachmentBuilder,
 } from 'discord.js';
 import { getColor, botConfig } from '../config/bot.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getWelcomeConfig, setBirthday as dbSetBirthday } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
-import { buildWelcomeImageAttachment } from '../utils/welcomeImageStorage.js';
+import { buildWelcomeImageAttachment, resolveStoredWelcomeImage } from '../utils/welcomeImageStorage.js';
+import { buildWelcomeCard } from '../utils/welcomeCard.js';
 import { EVENT_TYPES } from '../services/loggingService.js';
 import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inviteTrackerService.js';
 import { logger } from '../utils/logger.js';
@@ -162,7 +164,6 @@ export default {
               .setColor(welcomeConfig.welcomeEmbed?.color || getColor('success'))
               .setTitle(embedTitle)
               .setDescription(welcomeMessage)
-              .setThumbnail(user.displayAvatarURL())
               .setFooter({
                 text: embedFooter,
                 iconURL: footerIconUrl,
@@ -174,24 +175,40 @@ export default {
 
             const files = [];
             const storedImagePath = welcomeConfig.welcomeImagePath || config?.welcomeImagePath || null;
-            const localAsset = buildWelcomeImageAttachment({
-              guildId: guild.id,
-              storedPath: storedImagePath,
+
+            // The card puts the avatar in the middle of the welcome picture. When it
+            // cannot be made (no avatar, no image, sharp error) the old embed is kept.
+            const storedImage = resolveStoredWelcomeImage(guild.id, storedImagePath);
+            const card = await buildWelcomeCard({
+              backgroundPath: storedImage?.filePath,
+              avatarUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
             });
 
-            if (localAsset) {
-              files.push(localAsset.attachment);
-              embed.setImage(`attachment://${localAsset.fileName}`);
-            } else if (
-              welcomeConfig.welcomeImage &&
-              !welcomeConfig.welcomeImage.includes('/ephemeral-attachments/')
-            ) {
-              embed.setImage(welcomeConfig.welcomeImage);
-            } else if (
-              welcomeConfig.welcomeEmbed?.image?.url &&
-              !welcomeConfig.welcomeEmbed.image.url.includes('/ephemeral-attachments/')
-            ) {
-              embed.setImage(welcomeConfig.welcomeEmbed.image.url);
+            if (card) {
+              const cardName = 'welcome-card.png';
+              files.push(new AttachmentBuilder(card, { name: cardName }));
+              embed.setImage(`attachment://${cardName}`);
+            } else {
+              embed.setThumbnail(user.displayAvatarURL());
+              const localAsset = buildWelcomeImageAttachment({
+                guildId: guild.id,
+                storedPath: storedImagePath,
+              });
+
+              if (localAsset) {
+                files.push(localAsset.attachment);
+                embed.setImage(`attachment://${localAsset.fileName}`);
+              } else if (
+                welcomeConfig.welcomeImage &&
+                !welcomeConfig.welcomeImage.includes('/ephemeral-attachments/')
+              ) {
+                embed.setImage(welcomeConfig.welcomeImage);
+              } else if (
+                welcomeConfig.welcomeEmbed?.image?.url &&
+                !welcomeConfig.welcomeEmbed.image.url.includes('/ephemeral-attachments/')
+              ) {
+                embed.setImage(welcomeConfig.welcomeEmbed.image.url);
+              }
             }
 
             const row = new ActionRowBuilder().addComponents(

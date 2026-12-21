@@ -27,6 +27,7 @@
     "pg": "^8.11.3",
     "qrcode": "^1.5.4",
     "riffy": "1.0.12",
+    "sharp": "^0.35.6",
     "undici": "^6.27.0",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0",
