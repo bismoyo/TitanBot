@@ -7,7 +7,7 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 
-const AVATAR_SIZE = 168; // diameter in pixels of the round profile picture
+const AVATAR_RATIO = 0.22; // avatar diameter as a share of the banner width
 const RING_WIDTH = 4;
 const DEFAULT_BACKGROUND = path.resolve('assets/branding/welcome-default.jpg');
 
@@ -68,19 +68,20 @@ export async function buildWelcomeCard({ backgroundPath, avatarUrl, avatarBuffer
     const meta = await sharp(background).metadata();
     const width = meta.width || 1024;
     const height = meta.height || 512;
-    const left = Math.round((width - AVATAR_SIZE) / 2);
-    const top = Math.round((height - AVATAR_SIZE) / 2);
+    const avatarSize = Math.max(96, Math.round(width * AVATAR_RATIO));
+    const left = Math.round((width - avatarSize) / 2);
+    const top = Math.round((height - avatarSize) / 2);
 
     const avatar = await sharp(source)
-      .resize(AVATAR_SIZE, AVATAR_SIZE, { fit: 'cover' })
-      .composite([{ input: circleMask(AVATAR_SIZE), blend: 'dest-in' }])
+      .resize(avatarSize, avatarSize, { fit: 'cover' })
+      .composite([{ input: circleMask(avatarSize), blend: 'dest-in' }])
       .png()
       .toBuffer();
 
     return sharp(background)
       .composite([
         { input: avatar, left, top },
-        { input: avatarRing(AVATAR_SIZE), left, top },
+        { input: avatarRing(avatarSize), left, top },
       ])
       .png()
       .toBuffer();
