@@ -27,7 +27,9 @@ export default {
                         .addChoices(
                             { name: "members + bots", value: "members" },
                             { name: "members only", value: "members_only" },
-                            { name: "bots only", value: "bots" }
+                            { name: "bots only", value: "bots" },
+                            { name: "members online", value: "members_online" },
+                            { name: "members offline", value: "members_offline" }
                         )
                 )
                 .addStringOption(option =>
@@ -71,7 +73,9 @@ export default {
                         .addChoices(
                             { name: "members + bots", value: "members" },
                             { name: "members only", value: "members_only" },
-                            { name: "bots only", value: "bots" }
+                            { name: "bots only", value: "bots" },
+                            { name: "members online", value: "members_online" },
+                            { name: "members offline", value: "members_offline" }
                         )
                 )
         )

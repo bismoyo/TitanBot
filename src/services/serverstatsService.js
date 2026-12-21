@@ -19,6 +19,16 @@ export const COUNTER_TYPE_CONFIG = {
     label: 'Bots Only',
     baseName: 'Bots',
     emoji: '🤖'
+  },
+  members_online: {
+    label: 'Members Online',
+    baseName: 'Online',
+    emoji: '🟢'
+  },
+  members_offline: {
+    label: 'Members Offline',
+    baseName: 'Offline',
+    emoji: '🔴'
   }
 };
 
@@ -62,11 +72,11 @@ export function getCounterActionMessage(action, values = {}) {
   );
 }
 
-export async function getGuildCounterStats(guild) {
+export async function getGuildCounterStats(guild, { includePresences = false } = {}) {
   let memberCollection = guild.members.cache;
 
   try {
-    memberCollection = await guild.members.fetch();
+    memberCollection = await guild.members.fetch(includePresences ? { withPresences: true } : undefined);
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
       logger.debug(`Failed to fetch all guild members for ${guild.id}, using cache only`, error);
@@ -76,16 +86,24 @@ export async function getGuildCounterStats(guild) {
   const botCount = memberCollection.filter((member) => member.user.bot).size;
   const totalCount = typeof guild.memberCount === 'number' ? guild.memberCount : memberCollection.size;
   const humanCount = Math.max(totalCount - botCount, 0);
+  // "Online" = any presence other than offline (online, idle, dnd). No presence = offline.
+  const onlineCount = memberCollection.filter(
+    (member) => member.presence && member.presence.status !== 'offline',
+  ).size;
+  const offlineCount = Math.max(totalCount - onlineCount, 0);
 
   return {
     totalCount,
     botCount,
-    humanCount
+    humanCount,
+    onlineCount,
+    offlineCount
   };
 }
 
 export async function getCounterCount(guild, type) {
-  const stats = await getGuildCounterStats(guild);
+  const includePresences = type === 'members_online' || type === 'members_offline';
+  const stats = await getGuildCounterStats(guild, { includePresences });
 
   switch (type) {
     case 'members':
@@ -94,6 +112,10 @@ export async function getCounterCount(guild, type) {
       return stats.botCount;
     case 'members_only':
       return stats.humanCount;
+    case 'members_online':
+      return stats.onlineCount;
+    case 'members_offline':
+      return stats.offlineCount;
     default:
       return null;
   }

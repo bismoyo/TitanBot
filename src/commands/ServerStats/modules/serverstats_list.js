@@ -23,7 +23,9 @@ export async function handleList(interaction, client) {
 
     try {
         const counters = await getServerCounters(client, guild.id);
-        const stats = await getGuildCounterStats(guild);
+        const stats = await getGuildCounterStats(guild, {
+            includePresences: counters.some(counter => counter.type === 'members_online' || counter.type === 'members_offline')
+        });
 
         const validCounters = [];
         const orphanedCounters = [];
@@ -52,7 +54,7 @@ export async function handleList(interaction, client) {
 
             embed.addFields({
                 name: "**Available Counter Types**",
-                value: "**Members + Bots** - Total server members\n **Members Only** - Human members only\n **Bots Only** - Bot members only",
+                value: "**Members + Bots** - Total server members\n **Members Only** - Human members only\n **Bots Only** - Bot members only\n **Members Online** - Members currently online\n **Members Offline** - Members currently offline",
                 inline: false
             });
 
@@ -140,6 +142,10 @@ function getCurrentCount(stats, type) {
             return stats.botCount;
         case "members_only":
             return stats.humanCount;
+        case "members_online":
+            return stats.onlineCount;
+        case "members_offline":
+            return stats.offlineCount;
         default:
             return 0;
     }
