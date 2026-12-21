@@ -367,6 +367,7 @@ export default {
             const inviteCard = await buildInviteCard({
               avatarUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
               avatarAnchor: { x: 0.5, y: 0.22 },
+              showAvatar: false,
             });
             if (inviteCard) {
               inviteFiles.push(new AttachmentBuilder(inviteCard, { name: 'invite-card.png' }));

@@ -66,7 +66,7 @@ function avatarRing(size) {
  * there is no background or no usable avatar, so the caller can fall back to
  * the plain embed.
  */
-async function buildCard({ backgroundPath, avatarUrl, avatarBuffer, fallbackBackground, avatarAnchor = { x: 0.5, y: 0.5 } }) {
+async function buildCard({ backgroundPath, avatarUrl, avatarBuffer, fallbackBackground, avatarAnchor = { x: 0.5, y: 0.5 }, showAvatar = true }) {
   const background = backgroundPath && fsSync.existsSync(backgroundPath)
     ? backgroundPath
     : fallbackBackground;
@@ -76,6 +76,9 @@ async function buildCard({ backgroundPath, avatarUrl, avatarBuffer, fallbackBack
   if (!source) return null;
 
   try {
+    // Banner-only mode: the image is sent as is, without the avatar overlay.
+    if (!showAvatar) return sharp(background).png().toBuffer();
+
     const meta = await sharp(background).metadata();
     const width = meta.width || 1024;
     const height = meta.height || 512;
