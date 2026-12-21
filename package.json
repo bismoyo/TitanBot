@@ -13,7 +13,8 @@
     "migrate:keys:dry": "node scripts/migrate-keys.js --dry-run",
     "backup:db": "node scripts/backup.js",
     "restore:db": "node scripts/restore.js",
-    "backup:drill": "node scripts/restore-drill.js"
+    "backup:drill": "node scripts/restore-drill.js",
+    "import:rfdb": "node scripts/import-rfdb-items.js"
   },
   "dependencies": {
     "@discordjs/rest": "^2.6.1",
