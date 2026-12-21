@@ -7,7 +7,7 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 
-const AVATAR_RATIO = 0.22; // avatar diameter as a share of the banner width
+const AVATAR_RATIO = 0.3; // avatar diameter as a share of the banner width
 const RING_WIDTH = 4;
 const DEFAULT_BACKGROUND = path.resolve('assets/branding/welcome-default.jpg');
 
