@@ -86,11 +86,11 @@ export async function getGuildCounterStats(guild, { includePresences = false } =
   const botCount = memberCollection.filter((member) => member.user.bot).size;
   const totalCount = typeof guild.memberCount === 'number' ? guild.memberCount : memberCollection.size;
   const humanCount = Math.max(totalCount - botCount, 0);
-  // "Online" = any presence other than offline (online, idle, dnd). No presence = offline.
+  // "Online" = human members with any presence other than offline (online, idle, dnd). No presence = offline. Bots are excluded.
   const onlineCount = memberCollection.filter(
-    (member) => member.presence && member.presence.status !== 'offline',
+    (member) => !member.user.bot && member.presence && member.presence.status !== 'offline',
   ).size;
-  const offlineCount = Math.max(totalCount - onlineCount, 0);
+  const offlineCount = Math.max(humanCount - onlineCount, 0);
 
   return {
     totalCount,
