@@ -10,11 +10,6 @@ export const COUNTER_TYPE_CONFIG = {
     baseName: 'All Members',
     emoji: '📊'
   },
-  members_only: {
-    label: 'Members Only',
-    baseName: 'Members',
-    emoji: '👤'
-  },
   bots: {
     label: 'Bots Only',
     baseName: 'Bots',
@@ -110,8 +105,6 @@ export async function getCounterCount(guild, type) {
       return stats.totalCount;
     case 'bots':
       return stats.botCount;
-    case 'members_only':
-      return stats.humanCount;
     case 'members_online':
       return stats.onlineCount;
     case 'members_offline':

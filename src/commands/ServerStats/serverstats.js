@@ -26,7 +26,6 @@ export default {
                         .setRequired(true)
                         .addChoices(
                             { name: "members + bots", value: "members" },
-                            { name: "members only", value: "members_only" },
                             { name: "bots only", value: "bots" },
                             { name: "members online", value: "members_online" },
                             { name: "members offline", value: "members_offline" }
@@ -72,7 +71,6 @@ export default {
                         .setRequired(false)
                         .addChoices(
                             { name: "members + bots", value: "members" },
-                            { name: "members only", value: "members_only" },
                             { name: "bots only", value: "bots" },
                             { name: "members online", value: "members_online" },
                             { name: "members offline", value: "members_offline" }

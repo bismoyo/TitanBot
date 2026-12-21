@@ -54,7 +54,7 @@ export async function handleList(interaction, client) {
 
             embed.addFields({
                 name: "**Available Counter Types**",
-                value: "**Members + Bots** - Total server members\n **Members Only** - Human members only\n **Bots Only** - Bot members only\n **Members Online** - Members currently online\n **Members Offline** - Members currently offline",
+                value: "**Members + Bots** - Total server members\n **Bots Only** - Bot members only\n **Members Online** - Members currently online\n **Members Offline** - Members currently offline",
                 inline: false
             });
 
@@ -140,8 +140,6 @@ function getCurrentCount(stats, type) {
             return stats.totalCount;
         case "bots":
             return stats.botCount;
-        case "members_only":
-            return stats.humanCount;
         case "members_online":
             return stats.onlineCount;
         case "members_offline":
