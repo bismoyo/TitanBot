@@ -9,10 +9,15 @@ import sharp from 'sharp';
 
 const AVATAR_RATIO = 0.3; // avatar diameter as a share of the banner width
 const RING_WIDTH = 4;
-const DEFAULT_BACKGROUND = path.resolve('assets/branding/welcome-default.jpg');
+const DEFAULT_WELCOME_BACKGROUND = path.resolve('assets/branding/welcome-default.jpg');
+const DEFAULT_GOODBYE_BACKGROUND = path.resolve('assets/branding/goodbye-default.jpg');
 
 export function defaultWelcomeBackground() {
-  return fsSync.existsSync(DEFAULT_BACKGROUND) ? DEFAULT_BACKGROUND : null;
+  return fsSync.existsSync(DEFAULT_WELCOME_BACKGROUND) ? DEFAULT_WELCOME_BACKGROUND : null;
+}
+
+export function defaultGoodbyeBackground() {
+  return fsSync.existsSync(DEFAULT_GOODBYE_BACKGROUND) ? DEFAULT_GOODBYE_BACKGROUND : null;
 }
 
 async function fetchAvatar(url) {
@@ -52,13 +57,14 @@ function avatarRing(size) {
 }
 
 /**
- * Builds the welcome card PNG. Returns null when there is no background or no
- * usable avatar, so the caller can fall back to the plain embed.
+ * Builds a member card PNG (avatar centered on the banner). Returns null when
+ * there is no background or no usable avatar, so the caller can fall back to
+ * the plain embed.
  */
-export async function buildWelcomeCard({ backgroundPath, avatarUrl, avatarBuffer }) {
+async function buildCard({ backgroundPath, avatarUrl, avatarBuffer, fallbackBackground }) {
   const background = backgroundPath && fsSync.existsSync(backgroundPath)
     ? backgroundPath
-    : defaultWelcomeBackground();
+    : fallbackBackground;
   if (!background) return null;
 
   const source = avatarBuffer || (await fetchAvatar(avatarUrl));
@@ -88,4 +94,12 @@ export async function buildWelcomeCard({ backgroundPath, avatarUrl, avatarBuffer
   } catch {
     return null;
   }
+}
+
+export function buildWelcomeCard(options) {
+  return buildCard({ ...options, fallbackBackground: defaultWelcomeBackground() });
+}
+
+export function buildGoodbyeCard(options) {
+  return buildCard({ ...options, fallbackBackground: defaultGoodbyeBackground() });
 }

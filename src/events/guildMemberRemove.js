@@ -1,7 +1,9 @@
-import { Events, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
+import { Events, EmbedBuilder, PermissionFlagsBits, AttachmentBuilder } from 'discord.js';
 import { getColor, botConfig } from '../config/bot.js';
 import { getWelcomeConfig, getUserApplications, deleteApplication } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
+import { resolveStoredWelcomeImage } from '../utils/welcomeImageStorage.js';
+import { buildGoodbyeCard } from '../utils/welcomeCard.js';
 import { getServerCounters, updateCounter } from '../services/serverstatsService.js';
 import { getGuildBirthdays, deleteBirthday } from '../utils/database.js';
 import { deleteUserLevelData } from '../services/leveling/leveling.js';
@@ -70,7 +72,6 @@ export default {
               .setTitle(embedTitle)
               .setDescription(goodbyeMessage)
               .setColor(welcomeConfig.leaveEmbed?.color || getColor('error'))
-              .setThumbnail(user.displayAvatarURL())
               .setFooter({
                 text: embedFooter,
                 iconURL: footerIconUrl,
@@ -80,16 +81,30 @@ export default {
               embed.setTimestamp();
             }
 
-            if (typeof welcomeConfig.leaveEmbed?.image === 'string') {
-              embed.setImage(welcomeConfig.leaveEmbed.image);
-            } else if (welcomeConfig.leaveEmbed?.image?.url) {
-              embed.setImage(welcomeConfig.leaveEmbed.image.url);
+            const files = [];
+            const storedImage = resolveStoredWelcomeImage(guild.id, welcomeConfig.goodbyeImagePath || null);
+            const card = await buildGoodbyeCard({
+              backgroundPath: storedImage?.filePath,
+              avatarUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
+            });
+
+            if (card) {
+              files.push(new AttachmentBuilder(card, { name: 'goodbye-card.png' }));
+              embed.setImage('attachment://goodbye-card.png');
+            } else {
+              embed.setThumbnail(user.displayAvatarURL());
+              if (typeof welcomeConfig.leaveEmbed?.image === 'string') {
+                embed.setImage(welcomeConfig.leaveEmbed.image);
+              } else if (welcomeConfig.leaveEmbed?.image?.url) {
+                embed.setImage(welcomeConfig.leaveEmbed.image.url);
+              }
             }
 
             await channel.send({
               content: welcomeConfig?.goodbyePing ? `<@${user.id}>` : undefined,
               allowedMentions: welcomeConfig?.goodbyePing ? { users: [user.id] } : { parse: [] },
               embeds: [embed],
+              files,
             });
           }
         }
