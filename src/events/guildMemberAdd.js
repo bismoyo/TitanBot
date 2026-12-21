@@ -14,7 +14,7 @@ import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getWelcomeConfig, setBirthday as dbSetBirthday } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
 import { buildWelcomeImageAttachment, resolveStoredWelcomeImage } from '../utils/welcomeImageStorage.js';
-import { buildWelcomeCard } from '../utils/welcomeCard.js';
+import { buildWelcomeCard, buildInviteCard } from '../utils/welcomeCard.js';
 import { EVENT_TYPES } from '../services/loggingService.js';
 import { resolveUsedInvite, getInviterActiveInvitesCount } from '../services/inviteTrackerService.js';
 import { logger } from '../utils/logger.js';
@@ -363,7 +363,17 @@ export default {
             PermissionFlagsBits.SendMessages,
             PermissionFlagsBits.EmbedLinks,
           ])) {
-            await auditChannel.send({ embeds: [neatInviteEmbed] });
+            const inviteFiles = [];
+            const inviteCard = await buildInviteCard({
+              avatarUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
+              avatarAnchor: { x: 0.5, y: 0.22 },
+            });
+            if (inviteCard) {
+              inviteFiles.push(new AttachmentBuilder(inviteCard, { name: 'invite-card.png' }));
+              neatInviteEmbed.setImage('attachment://invite-card.png');
+            }
+
+            await auditChannel.send({ embeds: [neatInviteEmbed], files: inviteFiles });
           }
         } else {
           logger.debug(`No audit channel configured for ${EVENT_TYPES.MEMBER_JOIN} in guild ${guild.id}`);

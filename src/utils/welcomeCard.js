@@ -11,6 +11,7 @@ const AVATAR_RATIO = 0.3; // avatar diameter as a share of the banner width
 const RING_WIDTH = 4;
 const DEFAULT_WELCOME_BACKGROUND = path.resolve('assets/branding/welcome-default.jpg');
 const DEFAULT_GOODBYE_BACKGROUND = path.resolve('assets/branding/goodbye-default.jpg');
+const DEFAULT_INVITE_BACKGROUND = path.resolve('assets/branding/invite-default.jpg');
 
 export function defaultWelcomeBackground() {
   return fsSync.existsSync(DEFAULT_WELCOME_BACKGROUND) ? DEFAULT_WELCOME_BACKGROUND : null;
@@ -18,6 +19,10 @@ export function defaultWelcomeBackground() {
 
 export function defaultGoodbyeBackground() {
   return fsSync.existsSync(DEFAULT_GOODBYE_BACKGROUND) ? DEFAULT_GOODBYE_BACKGROUND : null;
+}
+
+export function defaultInviteBackground() {
+  return fsSync.existsSync(DEFAULT_INVITE_BACKGROUND) ? DEFAULT_INVITE_BACKGROUND : null;
 }
 
 async function fetchAvatar(url) {
@@ -61,7 +66,7 @@ function avatarRing(size) {
  * there is no background or no usable avatar, so the caller can fall back to
  * the plain embed.
  */
-async function buildCard({ backgroundPath, avatarUrl, avatarBuffer, fallbackBackground }) {
+async function buildCard({ backgroundPath, avatarUrl, avatarBuffer, fallbackBackground, avatarAnchor = { x: 0.5, y: 0.5 } }) {
   const background = backgroundPath && fsSync.existsSync(backgroundPath)
     ? backgroundPath
     : fallbackBackground;
@@ -75,8 +80,8 @@ async function buildCard({ backgroundPath, avatarUrl, avatarBuffer, fallbackBack
     const width = meta.width || 1024;
     const height = meta.height || 512;
     const avatarSize = Math.max(96, Math.round(width * AVATAR_RATIO));
-    const left = Math.round((width - avatarSize) / 2);
-    const top = Math.round((height - avatarSize) / 2);
+    const left = Math.min(Math.max(Math.round(width * avatarAnchor.x - avatarSize / 2), 0), width - avatarSize);
+    const top = Math.min(Math.max(Math.round(height * avatarAnchor.y - avatarSize / 2), 0), height - avatarSize);
 
     const avatar = await sharp(source)
       .resize(avatarSize, avatarSize, { fit: 'cover' })
@@ -102,4 +107,8 @@ export function buildWelcomeCard(options) {
 
 export function buildGoodbyeCard(options) {
   return buildCard({ ...options, fallbackBackground: defaultGoodbyeBackground() });
+}
+
+export function buildInviteCard(options) {
+  return buildCard({ ...options, fallbackBackground: defaultInviteBackground() });
 }
