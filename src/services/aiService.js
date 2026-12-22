@@ -5,7 +5,8 @@ import { SERVER_KNOWLEDGE } from '../config/serverKnowledge.js';
 const apiKey = process.env.GEMINI_API_KEY?.trim();
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
-const WIKI_MODEL = process.env.GEMINI_WIKI_MODEL || 'gemini-2.5-flash-lite';
+// Wiki answers reuse the same model as the other AI features unless overridden.
+const WIKI_MODEL = process.env.GEMINI_WIKI_MODEL || GEMINI_MODEL;
 
 const FORBIDDEN_TOPICS_AND_WORDS = [
   // Topik terlarang (RMT, cheat, eksploitasi)
