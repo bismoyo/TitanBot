@@ -30,6 +30,7 @@ const SECTION_LABELS = {
     'tablepress-weapon': 'Weapon Stats',
     'tablepress-upgrade': 'Upgrade',
     'tablepress-consumableitems': 'Consumable Items',
+    'drop-monster-table': 'Dropped by Monsters',
 };
 
 const FLAG_SHORT_LABELS = {

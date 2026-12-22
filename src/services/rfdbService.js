@@ -407,6 +407,46 @@ export function parseMonsterPage(html, url) {
 // Parsing an entity page
 // ---------------------------------------------------------------------------
 
+// Item/weapon/armor pages can have a "Dropped by Monsters" tab after pills-tab. Its table
+// (id="drop-monster-table", read 2026-12-23) has one row per drop: Image | Monster Name (link) | Level | Drop Rate.
+// Items no monster drops have no such table.
+function parseItemDrops(html) {
+    const table = html.match(/<table[^>]*id=["']drop-monster-table["'][^>]*>([\s\S]*?)<\/table>/i)?.[1];
+    if (!table) return [];
+    const body = table.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/i)?.[1] ?? table;
+    const drops = [];
+    const seen = new Set();
+
+    for (const row of body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+        const cells = [...row[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) => cell[1]);
+        if (cells.length < 4) continue;
+
+        const nameLink = cells[1].match(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+        const url = nameLink
+            ? decodeEntities(nameLink[1])
+            : decodeEntities(cells[0].match(/href=["']([^"']+)["']/i)?.[1] ?? '');
+        const name = cleanText(nameLink?.[2] ?? '') || decodeEntities(cells[1].match(/alt=["']([^"']+)["']/i)?.[1] ?? '');
+        const level = cleanText(cells[2]);
+        const rate = cleanText(cells[3]);
+        if (!name) continue;
+
+        // The site repeats a monster once per drop entry; skip exact duplicates but keep distinct rates.
+        const key = `${url}|${level}|${rate}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        drops.push({ name, url, level, rate });
+    }
+
+    const rateValue = (rate) => {
+        const hit = String(rate).match(/\d+(?:\.\d+)?/);
+        return hit ? Number(hit[0]) : -1;
+    };
+
+    return drops.sort((a, b) => rateValue(b.rate) - rateValue(a.rate)
+        || Number(a.level) - Number(b.level)
+        || a.name.localeCompare(b.name));
+}
+
 /**
  * Parse an rfdatabase.net page (item, weapon, armor, monster, ...) into a plain object.
  * @param {string} html raw HTML of the page
@@ -432,6 +472,20 @@ export function parseRfdbPage(html, url) {
             };
         })
         .filter((section) => section.rows.length > 0 && !isFlagsTable(section.headers));
+
+    const drops = parseItemDrops(html);
+    if (drops.length > 0) {
+        sections.push({
+            id: 'drop-monster-table',
+            format: 'lines',
+            headers: ['Monster', 'Level', 'Drop Rate'],
+            rows: drops.map((drop) => [
+                { text: drop.name, link: drop.url || null },
+                { text: drop.level },
+                { text: drop.rate },
+            ]),
+        });
+    }
 
     return {
         kind,
