@@ -4,6 +4,7 @@
 //   node scripts/import-rfdb-items.js                        # items (resumable)
 //   node scripts/import-rfdb-items.js --type=weapon          # weapons only
 //   node scripts/import-rfdb-items.js --type=armor           # armor only
+//   node scripts/import-rfdb-items.js --type=monster         # monsters only
 //   node scripts/import-rfdb-items.js --type=all             # every supported kind
 //   node scripts/import-rfdb-items.js --type=weapon --limit=50
 //   node scripts/import-rfdb-items.js --type=weapon --force  # re-import everything

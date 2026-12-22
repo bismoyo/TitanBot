@@ -14,12 +14,14 @@ const KIND_LABELS = {
     item: 'Item',
     weapon: 'Weapon',
     armor: 'Armor',
+    monster: 'Monster',
 };
 
 const KIND_COLORS = {
     item: 'success',
     weapon: 'error',
     armor: 'info',
+    monster: 'warning',
 };
 
 const SECTION_LABELS = {
@@ -100,7 +102,8 @@ function formatSectionLines(section) {
     if (columns.length === 0) return [];
 
     // Small tables (e.g. weapon stats, obtainable from) are nicer as plain lines with clickable links.
-    if (section.rows.length <= 2) {
+    // A section can also ask for lines explicitly (long texts such as monster drops and quests).
+    if (section.format === 'lines' || section.rows.length <= 2) {
         return section.rows.map((row) => {
             const parts = columns
                 .map((column) => {

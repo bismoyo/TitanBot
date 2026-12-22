@@ -16,6 +16,7 @@ const KIND_LABELS = {
     item: 'Item',
     weapon: 'Weapon',
     armor: 'Armor',
+    monster: 'Monster',
 };
 
 const STOPWORDS = new Set([
@@ -115,7 +116,7 @@ export function resolveWikiMatch(index, question) {
 function buildNotFoundEmbed(question) {
     return createEmbed({
         title: 'Wiki',
-        description: `Tidak ditemukan item, weapon, atau armor yang cocok dengan: **${truncate(question, 300)}**\nCoba sebutkan namanya lebih spesifik.`,
+        description: `Tidak ditemukan item, weapon, armor, atau monster yang cocok dengan: **${truncate(question, 300)}**\nCoba sebutkan namanya lebih spesifik.`,
         color: 'warning',
         footer: 'Data from rfdatabase.net',
         timestamp: false,
