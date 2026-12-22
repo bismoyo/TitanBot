@@ -1,6 +1,6 @@
 import { webcrypto as crypto } from 'node:crypto';
 import { getColor } from '../../config/bot.js';
-import { SlashCommandBuilder, MessageFlags } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed, infoEmbed, warningEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
@@ -9,6 +9,7 @@ export default {
     data: new SlashCommandBuilder()
         .setName('generatepassword')
         .setDescription('Generate a strong, random password')
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addIntegerOption(option =>
             option.setName('length')
                 .setDescription('Password length (default: 16, max: 50)')

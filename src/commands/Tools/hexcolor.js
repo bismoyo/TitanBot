@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, MessageFlags } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed, infoEmbed, warningEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { getColor } from '../../config/bot.js';
@@ -9,6 +9,7 @@ export default {
     data: new SlashCommandBuilder()
         .setName('hexcolor')
         .setDescription('Generate a random hex color with preview')
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addStringOption(option =>
             option.setName('color')
                 .setDescription('Specific hex color (e.g., #FF5733 or FF5733)')

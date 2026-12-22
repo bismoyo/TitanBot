@@ -1,4 +1,4 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
 
 import searchDefine from './modules/search_define.js';
@@ -9,6 +9,7 @@ export default {
     data: new SlashCommandBuilder()
         .setName('search')
         .setDescription('Search the web and dictionaries')
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addSubcommand(subcommand =>
             subcommand
                 .setName('define')

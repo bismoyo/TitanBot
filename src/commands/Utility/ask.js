@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, MessageFlags } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { createEmbed } from '../../utils/embeds.js';
 import { checkRateLimit } from '../../utils/rateLimiter.js';
 import { logger } from '../../utils/logger.js';
@@ -16,6 +16,7 @@ export default {
   data: new SlashCommandBuilder()
     .setName('ask')
     .setDescription('Tanya asisten AI server RF Online : Absolute Zero')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addStringOption((option) =>
       option
         .setName('pertanyaan')
