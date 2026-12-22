@@ -263,7 +263,8 @@ function buildRows(guildId, state) {
 export default {
   data: new SlashCommandBuilder()
     .setName('channelperms')
-    .setDescription('Atur seluruh permission channel, thread & apps untuk banyak role sekaligus'),
+    .setDescription('Atur seluruh permission channel, thread & apps untuk banyak role sekaligus')
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageRoles),
   category: 'Core',
 
   async execute(interaction) {

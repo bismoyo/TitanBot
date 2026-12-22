@@ -10,6 +10,7 @@ export default {
     data: new SlashCommandBuilder()
         .setName("close")
         .setDescription("Closes the current ticket.")
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .setDMPermission(false)
         .addStringOption((option) =>
             option

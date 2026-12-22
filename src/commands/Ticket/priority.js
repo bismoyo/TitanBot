@@ -11,6 +11,7 @@ export default {
     data: new SlashCommandBuilder()
         .setName("priority")
         .setDescription("Sets the priority level for the current support ticket.")
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
         .addStringOption((option) =>
             option
                 .setName("level")

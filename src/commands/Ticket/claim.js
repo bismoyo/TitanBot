@@ -10,6 +10,7 @@ export default {
     data: new SlashCommandBuilder()
         .setName("claim")
         .setDescription("Claims an open ticket, assigning it to you.")
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
         .setDMPermission(false),
 
     async execute(interaction, guildConfig, client) {
