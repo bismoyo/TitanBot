@@ -1,7 +1,7 @@
 // wiki_item.js
 
 import { MessageFlags } from 'discord.js';
-import { getItem, getItemIndex, searchItems } from '../../../services/rfdbService.js';
+import { getItemsByCategory, getItem, getItemIndex, searchItems } from '../../../services/rfdbService.js';
 import { buildItemView } from './itemView.js';
 import { logger } from '../../../utils/logger.js';
 import { InteractionHelper } from '../../../utils/interactionHelper.js';
@@ -9,6 +9,7 @@ import { replyUserError, ErrorTypes } from '../../../utils/errorHandler.js';
 
 export async function handleItem(interaction, client) {
     const input = interaction.options.getString('name', true).trim();
+    const category = interaction.options.getString('category', false)?.trim() || null;
 
     try {
         await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
@@ -18,12 +19,22 @@ export async function handleItem(interaction, client) {
     }
 
     try {
-        const index = await getItemIndex(client);
+        const fullIndex = await getItemIndex(client);
 
-        if (index.length === 0) {
+        if (fullIndex.length === 0) {
             await replyUserError(interaction, {
                 type: ErrorTypes.CONFIGURATION,
                 message: 'The RFDB item database has not been imported yet.',
+            }).catch(logger.error);
+            return;
+        }
+
+        const index = category ? getItemsByCategory(fullIndex, category) : fullIndex;
+
+        if (index.length === 0) {
+            await replyUserError(interaction, {
+                type: ErrorTypes.USER_INPUT,
+                message: `No items found in category **${category}**.`,
             }).catch(logger.error);
             return;
         }
@@ -39,7 +50,7 @@ export async function handleItem(interaction, client) {
         if (!code) {
             await replyUserError(interaction, {
                 type: ErrorTypes.USER_INPUT,
-                message: `No item found for **${input}**. Try a different name.`,
+                message: `No item found for **${input}**${category ? ` in category **${category}**` : ''}. Try a different name.`,
             }).catch(logger.error);
             return;
         }

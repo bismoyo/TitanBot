@@ -203,6 +203,33 @@ export function clearItemIndexCache() {
 }
 
 /**
+ * Category name -> item count, sorted by count (desc) then name.
+ */
+export function getCategorySummary(index) {
+    const counts = new Map();
+
+    for (const entry of Array.isArray(index) ? index : []) {
+        const category = entry.category ? String(entry.category).trim() : 'Uncategorized';
+        counts.set(category, (counts.get(category) ?? 0) + 1);
+    }
+
+    return [...counts.entries()]
+        .map(([category, count]) => ({ category, count }))
+        .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
+}
+
+export function getItemsByCategory(index, category) {
+    const normalized = String(category ?? '').trim().toLowerCase();
+    const entries = Array.isArray(index) ? index : [];
+    if (!normalized) return entries;
+
+    return entries.filter((entry) => {
+        const entryCategory = entry.category ? String(entry.category).trim() : 'Uncategorized';
+        return entryCategory.toLowerCase() === normalized;
+    });
+}
+
+/**
  * Rank items for a query: exact name, prefix, word prefix, then substring.
  */
 export function searchItems(index, query, limit = 25) {

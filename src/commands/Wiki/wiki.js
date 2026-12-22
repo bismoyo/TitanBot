@@ -1,5 +1,5 @@
 import { SlashCommandBuilder } from 'discord.js';
-import { getItemIndex, searchItems } from '../../services/rfdbService.js';
+import { getItemIndex, getCategorySummary, searchItems } from '../../services/rfdbService.js';
 import { handleItem } from './modules/wiki_item.js';
 import { logger } from '../../utils/logger.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
@@ -24,13 +24,36 @@ export default {
                         .setRequired(true)
                         .setAutocomplete(true)
                 )
+                .addStringOption(option =>
+                    option
+                        .setName('category')
+                        .setDescription('Filter by item category (optional)')
+                        .setRequired(false)
+                        .setAutocomplete(true)
+                )
         ),
 
     async autocomplete(interaction, client) {
         try {
-            const focused = interaction.options.getFocused();
+            const focused = interaction.options.getFocused(true);
             const index = await getItemIndex(client);
-            const matches = searchItems(index, focused, 25);
+            const typed = String(focused.value ?? '').toLowerCase();
+
+            if (focused.name === 'category') {
+                const categories = getCategorySummary(index)
+                    .filter((entry) => entry.category.toLowerCase().includes(typed))
+                    .slice(0, 25);
+
+                await interaction.respond(
+                    categories.map((entry) => ({
+                        name: truncateChoice(`${entry.category} (${entry.count})`),
+                        value: entry.category,
+                    }))
+                );
+                return;
+            }
+
+            const matches = searchItems(index, focused.value, 25);
 
             await interaction.respond(
                 matches.map((entry) => ({
