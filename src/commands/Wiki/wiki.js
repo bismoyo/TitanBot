@@ -1,6 +1,7 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { getItemIndex, getCategorySummary, searchItems } from '../../services/rfdbService.js';
 import { handleItem } from './modules/wiki_item.js';
+import { handleItems } from './modules/wiki_items.js';
 import { logger } from '../../utils/logger.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
 
@@ -31,6 +32,11 @@ export default {
                         .setRequired(false)
                         .setAutocomplete(true)
                 )
+        )
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('items')
+                .setDescription('Browse items by category')
         ),
 
     async autocomplete(interaction, client) {
@@ -73,6 +79,9 @@ export default {
         switch (subcommand) {
             case 'item':
                 await handleItem(interaction, client);
+                break;
+            case 'items':
+                await handleItems(interaction, client);
                 break;
             default:
                 await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'Unknown subcommand.' });
