@@ -1,18 +1,22 @@
 // wiki_ask.js
-// /wiki <pertanyaan> - answers questions using only the imported RFDB item data.
+// /wiki <pertanyaan> - looks up RFDB entities (item, weapon, armor, ...) from the imported database.
+// No AI: exact/strong matches show the detail card, partial matches show a candidate picker.
 
-import { MessageFlags } from 'discord.js';
+import { ActionRowBuilder, MessageFlags, StringSelectMenuBuilder } from 'discord.js';
 import { getAllIndexes, getKindEntry } from '../../../services/rfdbService.js';
-import { generateWikiAnswer, validateAiQuestion } from '../../../services/aiService.js';
+import { buildItemView } from './itemView.js';
 import { createEmbed } from '../../../utils/embeds.js';
 import { logger } from '../../../utils/logger.js';
 import { InteractionHelper } from '../../../utils/interactionHelper.js';
 import { replyUserError, ErrorTypes } from '../../../utils/errorHandler.js';
 
-const COOLDOWN_MS = 60_000;
-const MAX_CONTEXT_ITEMS = 5;
-const MAX_CHARS_PER_ITEM = 1500;
-const MAX_ROWS_PER_SECTION = 40;
+export const MAX_CANDIDATES = 5;
+
+const KIND_LABELS = {
+    item: 'Item',
+    weapon: 'Weapon',
+    armor: 'Armor',
+};
 
 const STOPWORDS = new Set([
     'yang', 'apa', 'itu', 'ini', 'ada', 'di', 'ke', 'dari', 'untuk', 'bisa', 'gimana',
@@ -21,16 +25,12 @@ const STOPWORDS = new Set([
     'do', 'does', 'with', 'about', 'tell', 'me', 'my',
 ]);
 
-const SECTION_LABELS = {
-    'tablepress-boxitem': 'Contains',
-    'tablepress-combinationindex': 'Obtainable From',
-};
-
-function sectionLabel(sectionId) {
-    return SECTION_LABELS[sectionId] || sectionId.replace(/^tablepress-/, '').replace(/-/g, ' ');
+function truncate(text, max) {
+    const value = String(text ?? '');
+    return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
-function tokenize(question) {
+export function tokenize(question) {
     return [...new Set(
         String(question ?? '')
             .toLowerCase()
@@ -39,10 +39,7 @@ function tokenize(question) {
     )];
 }
 
-/**
- * Rank index entries by how many question tokens match their name.
- */
-export function findCandidateEntries(index, question, limit = MAX_CONTEXT_ITEMS) {
+export function scoreEntries(index, question) {
     const tokens = tokenize(question);
     if (tokens.length === 0) return [];
 
@@ -51,89 +48,113 @@ export function findCandidateEntries(index, question, limit = MAX_CONTEXT_ITEMS)
         const name = String(entry.name ?? '').toLowerCase();
         if (!name) continue;
 
+        const words = name.split(/\s+/);
+        const matched = new Set();
         let score = 0;
+
         for (const token of tokens) {
             if (name === token) score += 6;
             else if (name.startsWith(token)) score += 4;
-            else if (name.split(/\s+/).some((word) => word.startsWith(token))) score += 3;
+            else if (words.some((word) => word.startsWith(token))) score += 3;
             else if (name.includes(token)) score += 1;
+            else continue;
+            matched.add(token);
         }
 
         if (score > 0) {
-            scored.push({ entry, score });
+            scored.push({ entry, score, matched });
         }
     }
 
-    return scored
-        .sort((a, b) => b.score - a.score || String(a.entry.name).localeCompare(String(b.entry.name)))
-        .slice(0, limit)
-        .map((match) => match.entry);
-}
-
-function formatRow(row, headers) {
-    return headers
-        .map((header, index) => {
-            const cell = row[index];
-            if (!cell || header.toLowerCase() === 'image') return null;
-            return cell.text || null;
-        })
-        .filter(Boolean)
-        .join(' | ');
+    return scored.sort((a, b) =>
+        b.score - a.score
+        || b.matched.size - a.matched.size
+        || String(a.entry.name).localeCompare(String(b.entry.name))
+    );
 }
 
 /**
- * Compact text of one item for the AI prompt, capped at MAX_CHARS_PER_ITEM.
+ * The best matching index entries for a question, ranked.
  */
-export function formatItemContext(item) {
-    const label = String(item.kind ?? 'item').toUpperCase();
-    const lines = [`${label}: ${item.name} (code: ${item.code})`];
-
-    const properties = item.properties ?? {};
-    if (Object.keys(properties).length > 0) {
-        for (const [name, value] of Object.entries(properties)) {
-            if (!value || name === 'Description') continue;
-            lines.push(`${name}: ${value}`);
-        }
-    } else {
-        if (item.type) lines.push(`Type: ${item.type}`);
-        if (item.quantity) lines.push(`Quantity: ${item.quantity}`);
-        if (item.trade) lines.push(`Trade: ${item.trade}`);
-    }
-
-    if (item.description) lines.push(`Description: ${item.description}`);
-    if (Array.isArray(item.flags) && item.flags.length > 0) {
-        lines.push(`Flags: ${item.flags.map((flag) => `${flag.label}: ${flag.value}`).join(', ')}`);
-    }
-
-    for (const section of item.sections ?? []) {
-        const rows = section.rows
-            .slice(0, MAX_ROWS_PER_SECTION)
-            .map((row) => formatRow(row, section.headers))
-            .filter(Boolean);
-        if (rows.length === 0) continue;
-        const more = section.rows.length > MAX_ROWS_PER_SECTION
-            ? ` ... (+${section.rows.length - MAX_ROWS_PER_SECTION} more)`
-            : '';
-        lines.push(`${sectionLabel(section.id)} (${section.rows.length}): ${rows.join('; ')}${more}`);
-    }
-
-    if (item.url) lines.push(`Source: ${item.url}`);
-
-    let text = '';
-    for (const line of lines) {
-        if (text.length + line.length + 1 > MAX_CHARS_PER_ITEM) {
-            text += '\n...';
-            break;
-        }
-        text += (text ? '\n' : '') + line;
-    }
-
-    return text;
+export function findCandidateEntries(index, question, limit = MAX_CANDIDATES) {
+    return scoreEntries(index, question).slice(0, limit).map((match) => match.entry);
 }
 
-function truncate(text, max) {
-    const value = String(text ?? '');
-    return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+/**
+ * Decide what /wiki should show for a question.
+ * - `card`       when one entry clearly matches (exact name, exact name word, or unique full coverage)
+ * - `candidates` when there are partial matches to choose from
+ * - `not_found`  when nothing matches
+ */
+export function resolveWikiMatch(index, question) {
+    const scored = scoreEntries(index, question);
+    if (scored.length === 0) {
+        return { type: 'not_found', entry: null, candidates: [] };
+    }
+
+    const effectiveTokens = new Set();
+    for (const match of scored) {
+        for (const token of match.matched) effectiveTokens.add(token);
+    }
+
+    const top = scored[0];
+    const topName = String(top.entry.name).trim().toLowerCase();
+    const exactMatch = topName === String(question).trim().toLowerCase();
+    const exactTokenMatch = tokenize(question).some((token) => token === topName);
+    const topCoversAll = top.matched.size === effectiveTokens.size;
+    const fullCoverageCount = scored.filter((match) => match.matched.size === effectiveTokens.size).length;
+    const isStrongMatch = exactMatch || exactTokenMatch || (topCoversAll && fullCoverageCount === 1);
+
+    const candidates = scored.slice(0, MAX_CANDIDATES).map((match) => match.entry);
+
+    return isStrongMatch
+        ? { type: 'card', entry: top.entry, candidates }
+        : { type: 'candidates', entry: null, candidates };
+}
+
+function buildNotFoundEmbed(question) {
+    return createEmbed({
+        title: 'Wiki',
+        description: `Tidak ditemukan item, weapon, atau armor yang cocok dengan: **${truncate(question, 300)}**\nCoba sebutkan namanya lebih spesifik.`,
+        color: 'warning',
+        footer: 'Data from rfdatabase.net',
+        timestamp: false,
+    });
+}
+
+function buildCandidateView(question, candidates) {
+    const embed = createEmbed({
+        title: 'Wiki',
+        description: `Tidak ada yang cocok persis dengan: **${truncate(question, 300)}**\nMungkin maksudmu salah satu dari ini?`,
+        color: 'info',
+        fields: [
+            {
+                name: 'Kandidat',
+                value: truncate(
+                    candidates
+                        .map((entry) => `• [${entry.name}](${entry.url}) — ${KIND_LABELS[entry.kind] ?? 'Item'}`)
+                        .join('\n'),
+                    1024,
+                ),
+            },
+        ],
+        footer: 'Data from rfdatabase.net',
+        timestamp: false,
+    });
+
+    const select = new StringSelectMenuBuilder()
+        .setCustomId('wiki_pick')
+        .setPlaceholder('Pilih untuk melihat detail...')
+        .addOptions(
+            candidates.map((entry) => ({
+                label: truncate(entry.name, 100),
+                value: `${entry.kind}|${entry.code}`,
+                description: truncate(`${KIND_LABELS[entry.kind] ?? 'Item'}${entry.category ? ` - ${entry.category}` : ''}`, 100),
+            }))
+        );
+
+    const components = [new ActionRowBuilder().addComponents(select)];
+    return { embed, components };
 }
 
 export async function handleAsk(interaction, client) {
@@ -147,100 +168,44 @@ export async function handleAsk(interaction, client) {
     }
 
     try {
-        const validation = validateAiQuestion(interaction.user.id, question);
-        if (!validation.allowed) {
-            await replyUserError(interaction, {
-                type: ErrorTypes.USER_INPUT,
-                message: validation.userMessage,
-            }).catch(logger.error);
-            return;
-        }
-
-        const cooldownKey = `wiki-ai:${interaction.user.id}`;
-        const cooldownUntil = client.cooldowns?.get(cooldownKey);
-        if (cooldownUntil && Date.now() < cooldownUntil) {
-            const seconds = Math.ceil((cooldownUntil - Date.now()) / 1000);
-            await replyUserError(interaction, {
-                type: ErrorTypes.RATE_LIMIT,
-                message: `Tunggu **${seconds} detik** lagi sebelum bertanya lagi.`,
-            }).catch(logger.error);
-            return;
-        }
-
         const index = await getAllIndexes(client);
         if (index.length === 0) {
             await replyUserError(interaction, {
                 type: ErrorTypes.CONFIGURATION,
-                message: 'The RFDB item database has not been imported yet.',
+                message: 'The RFDB database has not been imported yet.',
             }).catch(logger.error);
             return;
         }
 
-        const candidates = findCandidateEntries(index, question, MAX_CONTEXT_ITEMS);
-        if (candidates.length === 0) {
-            const embed = createEmbed({
-                title: 'Wiki',
-                description: `Tidak ditemukan data RFDB yang cocok dengan: **${truncate(question, 300)}**\nCoba sebutkan nama item/weapon/armor yang lebih spesifik.`,
-                color: 'warning',
-                footer: 'Data from rfdatabase.net',
-                timestamp: false,
-            });
-            await InteractionHelper.safeEditReply(interaction, { embeds: [embed] }).catch(logger.error);
-            return;
-        }
+        const match = resolveWikiMatch(index, question);
 
-        const items = (await Promise.all(
-            candidates.map((entry) => getKindEntry(client, entry.kind, entry.code))
-        )).filter(Boolean);
-
-        if (items.length === 0) {
-            await replyUserError(interaction, {
-                type: ErrorTypes.DATABASE,
-                message: 'Matching items were found but their details are missing. Re-run the import to fix it.',
+        if (match.type === 'not_found') {
+            await InteractionHelper.safeEditReply(interaction, {
+                embeds: [buildNotFoundEmbed(question)],
             }).catch(logger.error);
             return;
         }
 
-        const answer = await generateWikiAnswer({
-            question,
-            itemsContext: items.map(formatItemContext),
-        });
+        if (match.type === 'card') {
+            const stored = await getKindEntry(client, match.entry.kind, match.entry.code);
+            if (!stored) {
+                await replyUserError(interaction, {
+                    type: ErrorTypes.DATABASE,
+                    message: `Data untuk **${match.entry.name}** belum lengkap di database.`,
+                }).catch(logger.error);
+                return;
+            }
 
-        // Cooldown only starts once the question is actually answered.
-        // A clarification ("did you mean X?") does not count, so the user can reply right away.
-        if (answer && !/\?\s*$/.test(answer)) {
-            client.cooldowns?.set(cooldownKey, Date.now() + COOLDOWN_MS);
-        }
-
-        const references = items
-            .map((item) => `• [${item.name}](${item.url})`)
-            .join('\n');
-
-        if (!answer) {
-            const embed = createEmbed({
-                title: 'Wiki',
-                description: 'AI assistant is not available right now. These items may be what you are looking for:',
-                color: 'warning',
-                fields: [{ name: 'Item', value: truncate(references, 1024) }],
-                footer: 'Data from rfdatabase.net',
-                timestamp: false,
-            });
-            await InteractionHelper.safeEditReply(interaction, { embeds: [embed] }).catch(logger.error);
+            const entity = { ...stored, kind: stored.kind ?? match.entry.kind };
+            const { embed, components } = buildItemView(entity, 0);
+            await InteractionHelper.safeEditReply(interaction, { embeds: [embed], components }).catch(logger.error);
             return;
         }
 
-        const embed = createEmbed({
-            title: 'Wiki',
-            description: truncate(answer, 4096),
-            color: 'info',
-            fields: [{ name: 'Sumber yang dirujuk', value: truncate(references, 1024) }],
-            footer: 'Data from rfdatabase.net',
-            timestamp: false,
-        });
-
-        await InteractionHelper.safeEditReply(interaction, { embeds: [embed] }).catch(logger.error);
+        const { embed, components } = buildCandidateView(question, match.candidates);
+        await InteractionHelper.safeEditReply(interaction, { embeds: [embed], components }).catch(logger.error);
     } catch (error) {
-        logger.error('Error answering wiki question:', error);
+        logger.error('Error searching the RFDB wiki:', error);
         await replyUserError(interaction, {
             type: ErrorTypes.UNKNOWN,
             message: 'An error occurred while searching the wiki. Please try again.',
