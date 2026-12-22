@@ -212,24 +212,51 @@ export default {
             return;
           }
 
-          const cmdMenu = new StringSelectMenuBuilder()
-            .setCustomId(`cmdch_cmd_${guildId}`)
-            .setPlaceholder('1. Pilih command...')
-            .addOptions(cmdNames.slice(0, 25).map((cmd) => ({ label: `/${cmd}`, value: cmd })));
+          const pageSize = 25;
+          const totalPages = Math.max(1, Math.ceil(cmdNames.length / pageSize));
+          let page = 0;
 
-          const chanMenu = new ChannelSelectMenuBuilder()
-            .setCustomId(`cmdch_chan_${guildId}`)
-            .setPlaceholder('2. Pilih channel yang diizinkan...')
-            .addChannelTypes(ChannelType.GuildText)
-            .setMinValues(1)
-            .setMaxValues(10);
+          const buildCmdMenu = (pageIndex) =>
+            new StringSelectMenuBuilder()
+              .setCustomId(`cmdch_cmd_${guildId}`)
+              .setPlaceholder(`1. Pilih command... (${pageIndex + 1}/${totalPages})`)
+              .addOptions(
+                cmdNames
+                  .slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)
+                  .map((cmd) => ({ label: `/${cmd}`, value: cmd })),
+              );
+
+          const buildChanMenu = () =>
+            new ChannelSelectMenuBuilder()
+              .setCustomId(`cmdch_chan_${guildId}`)
+              .setPlaceholder('2. Pilih channel yang diizinkan...')
+              .addChannelTypes(ChannelType.GuildText)
+              .setMinValues(1)
+              .setMaxValues(10);
+
+          const buildPagerRow = (pageIndex) =>
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId(`cmdch_prev_${guildId}`)
+                .setLabel('Previous')
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(pageIndex <= 0),
+              new ButtonBuilder()
+                .setCustomId(`cmdch_next_${guildId}`)
+                .setLabel('Next')
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(pageIndex >= totalPages - 1),
+            );
+
+          const buildComponents = (pageIndex) => [
+            new ActionRowBuilder().addComponents(buildCmdMenu(pageIndex)),
+            new ActionRowBuilder().addComponents(buildChanMenu()),
+            buildPagerRow(pageIndex),
+          ];
 
           const replyResult = await btn.reply({
-            content: 'Pilih **command** lalu pilih **channel** yang diizinkan:',
-            components: [
-              new ActionRowBuilder().addComponents(cmdMenu),
-              new ActionRowBuilder().addComponents(chanMenu),
-            ],
+            content: `Pilih **command** (halaman ${page + 1}/${totalPages}) lalu pilih **channel** yang diizinkan:`,
+            components: buildComponents(page),
             flags: MessageFlags.Ephemeral,
             withResponse: true,
           });
@@ -246,6 +273,19 @@ export default {
           });
 
           collector.on('collect', async (comp) => {
+            if (comp.isButton()) {
+              if (comp.customId === `cmdch_prev_${guildId}`) {
+                page = Math.max(0, page - 1);
+              } else if (comp.customId === `cmdch_next_${guildId}`) {
+                page = Math.min(totalPages - 1, page + 1);
+              }
+              await comp.update({
+                content: `Pilih **command** (halaman ${page + 1}/${totalPages}) lalu pilih **channel** yang diizinkan:`,
+                components: buildComponents(page),
+              });
+              return;
+            }
+
             if (comp.isStringSelectMenu()) {
               chosenCmd = comp.values[0];
               await comp.deferUpdate();
