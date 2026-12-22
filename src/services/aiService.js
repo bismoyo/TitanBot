@@ -5,6 +5,7 @@ import { SERVER_KNOWLEDGE } from '../config/serverKnowledge.js';
 const apiKey = process.env.GEMINI_API_KEY?.trim();
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const WIKI_MODEL = process.env.GEMINI_WIKI_MODEL || 'gemini-2.5-flash-lite';
 
 const FORBIDDEN_TOPICS_AND_WORDS = [
   // Topik terlarang (RMT, cheat, eksploitasi)
@@ -69,6 +70,18 @@ Aturan ketat:
    - **Screenshot atau rekaman video** yang jelas
 3. Jangan pernah menuduh, memvonis, atau menjanjikan ban otomatis; sampaikan bahwa tim @Game Master / Staff akan memverifikasi log server terlebih dahulu.
 4. Maksimal 5 kalimat pendek atau poin ringkas agar mudah dibaca di Discord.
+`.trim();
+
+const WIKI_SYSTEM_PROMPT = `
+Kamu adalah asisten wiki untuk server **RF Online : Absolute Zero**.
+Kamu menerima DATA ITEM yang diambil dari database wiki RFDB, lalu menjawab pertanyaan pemain.
+
+Aturan ketat:
+1. Jawab HANYA berdasarkan DATA ITEM yang disertakan. Jangan menambah statistik, harga, drop, syarat, atau angka yang tidak ada di data.
+2. Jika data tidak memuat jawabannya, katakan dengan jelas bahwa informasinya tidak ditemukan di wiki.
+3. Jika pertanyaan hanya cocok sebagian (mis. salah satu kata cocok) dengan sebuah item, sebutkan item terdekat itu dan tanyakan apakah maksudnya item tersebut.
+4. Sebut nama item persis seperti di data. Jangan mengarang item baru.
+5. Jawab singkat: maksimal 4-6 baris atau poin pendek, dalam bahasa yang sama dengan pertanyaan (Indonesia atau Inggris).
 `.trim();
 
 function formatAiError(error) {
@@ -417,6 +430,42 @@ export async function generateChannelChatReply({
   } catch (error) {
     const channelId = message?.channel?.id || interaction?.channel?.id || 'unknown';
     logger.error(`Failed to generate Gemini AI channel chat reply (${channelId}): ${formatAiError(error)}`);
+    return null;
+  }
+}
+
+/**
+ * Answer a wiki question using only the provided RFDB item context.
+ * @param {{ question: string, itemsContext: string[] }} params
+ */
+export async function generateWikiAnswer({ question, itemsContext = [] }) {
+  if (!ai) return null;
+  if (!question || itemsContext.length === 0) return null;
+
+  try {
+    const userPrompt = [
+      'DATA ITEM RFDB:',
+      ...itemsContext.map((context, index) => `--- Item ${index + 1} ---\n${context}`),
+      '',
+      `PERTANYAAN PEMAIN: ${question}`,
+    ].join('\n');
+
+    const response = await ai.models.generateContent({
+      model: WIKI_MODEL,
+      contents: userPrompt,
+      config: {
+        systemInstruction: WIKI_SYSTEM_PROMPT,
+        temperature: 0.3,
+        maxOutputTokens: 500,
+      },
+    });
+
+    const text = response?.text?.trim();
+    if (!text) return null;
+
+    return text.length > 1800 ? `${text.slice(0, 1797)}...` : text;
+  } catch (error) {
+    logger.error(`Failed to generate wiki AI answer: ${formatAiError(error)}`);
     return null;
   }
 }
