@@ -109,14 +109,22 @@ export function assertCanControl(member, player) {
     }
 }
 
+// Shared gate for every music command: the member must be connected to a voice channel and,
+// when a player already exists, must be in the same voice channel as the bot.
+export function assertMusicCommandContext(client, interaction) {
+    assertInVoice(interaction.member);
+    const player = getPlayer(client, interaction.guild.id);
+    if (player) assertCanControl(interaction.member, player);
+    return player;
+}
+
 export async function ensurePlayer(client, interaction) {
     assertRiffyAvailable(client);
     assertLavalinkNodeAvailable(client);
-    assertInVoice(interaction.member);
+    let player = assertMusicCommandContext(client, interaction);
 
     const guildId = interaction.guild.id;
     const guildData = getGuildMusicData(guildId);
-    let player = getPlayer(client, guildId);
 
     if (!player) {
         player = client.riffy.createConnection({
@@ -145,22 +153,12 @@ function isDuplicateTrack(player, track) {
 
 export async function joinVoiceChannel(client, interaction) {
     assertRiffyAvailable(client);
-    assertInVoice(interaction.member);
+    let player = assertMusicCommandContext(client, interaction);
 
     const guildId = interaction.guild.id;
     const guildData = getGuildMusicData(guildId);
     const channel = interaction.member.voice.channel;
     assertBotVoicePermissions(channel);
-    let player = getPlayer(client, guildId);
-
-    if (player && player.voiceChannel !== channel.id) {
-        try {
-            player.destroy();
-        } catch {
-            // player may already be gone
-        }
-        player = null;
-    }
 
     if (!player) {
         player = client.riffy.createConnection({

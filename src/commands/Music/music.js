@@ -15,6 +15,7 @@ import {
     setTwentyFourSeven,
     leaveVoiceChannel,
     replyMusicSuccess,
+    assertMusicCommandContext,
 } from '../../services/music/musicActions.js';
 import { deferMusicCommand } from '../../services/music/prefixSupport.js';
 
@@ -106,6 +107,7 @@ export default {
 
     async execute(interaction, config, client) {
         await deferMusicCommand(interaction);
+        assertMusicCommandContext(client, interaction);
         const subcommand = interaction.options.getSubcommand();
 
         switch (subcommand) {
