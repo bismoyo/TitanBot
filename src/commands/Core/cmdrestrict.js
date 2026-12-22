@@ -9,6 +9,7 @@ import {
   ChannelType,
   ComponentType,
   MessageFlags,
+  PermissionFlagsBits,
 } from 'discord.js';
 import { getColor } from '../../config/bot.js';
 import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
@@ -100,7 +101,9 @@ async function saveCfg(client, guildId, guildConfig, nextCfg) {
 export default {
   data: new SlashCommandBuilder()
     .setName('cmdrestrict')
-    .setDescription('Dashboard pembatasan command per channel khusus Owner/Admin'),
+    .setDescription('Dashboard pembatasan command per channel khusus Owner/Admin')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .setDMPermission(false),
   category: 'Core',
 
   async execute(interaction, _config, client) {
