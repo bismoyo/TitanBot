@@ -2,7 +2,7 @@
 // /wiki <pertanyaan> - answers questions using only the imported RFDB item data.
 
 import { MessageFlags } from 'discord.js';
-import { getItem, getItemIndex } from '../../../services/rfdbService.js';
+import { getAllIndexes, getKindEntry } from '../../../services/rfdbService.js';
 import { generateWikiAnswer, validateAiQuestion } from '../../../services/aiService.js';
 import { createEmbed } from '../../../utils/embeds.js';
 import { logger } from '../../../utils/logger.js';
@@ -85,11 +85,21 @@ function formatRow(row, headers) {
  * Compact text of one item for the AI prompt, capped at MAX_CHARS_PER_ITEM.
  */
 export function formatItemContext(item) {
-    const lines = [`ITEM: ${item.name} (code: ${item.code})`];
+    const label = String(item.kind ?? 'item').toUpperCase();
+    const lines = [`${label}: ${item.name} (code: ${item.code})`];
 
-    if (item.type) lines.push(`Type: ${item.type}`);
-    if (item.quantity) lines.push(`Quantity: ${item.quantity}`);
-    if (item.trade) lines.push(`Trade: ${item.trade}`);
+    const properties = item.properties ?? {};
+    if (Object.keys(properties).length > 0) {
+        for (const [name, value] of Object.entries(properties)) {
+            if (!value || name === 'Description') continue;
+            lines.push(`${name}: ${value}`);
+        }
+    } else {
+        if (item.type) lines.push(`Type: ${item.type}`);
+        if (item.quantity) lines.push(`Quantity: ${item.quantity}`);
+        if (item.trade) lines.push(`Trade: ${item.trade}`);
+    }
+
     if (item.description) lines.push(`Description: ${item.description}`);
     if (Array.isArray(item.flags) && item.flags.length > 0) {
         lines.push(`Flags: ${item.flags.map((flag) => `${flag.label}: ${flag.value}`).join(', ')}`);
@@ -157,7 +167,7 @@ export async function handleAsk(interaction, client) {
             return;
         }
 
-        const index = await getItemIndex(client);
+        const index = await getAllIndexes(client);
         if (index.length === 0) {
             await replyUserError(interaction, {
                 type: ErrorTypes.CONFIGURATION,
@@ -170,7 +180,7 @@ export async function handleAsk(interaction, client) {
         if (candidates.length === 0) {
             const embed = createEmbed({
                 title: 'Wiki',
-                description: `Tidak ditemukan item RFDB yang cocok dengan: **${truncate(question, 300)}**\nCoba sebutkan nama item yang lebih spesifik.`,
+                description: `Tidak ditemukan data RFDB yang cocok dengan: **${truncate(question, 300)}**\nCoba sebutkan nama item/weapon/armor yang lebih spesifik.`,
                 color: 'warning',
                 footer: 'Data from rfdatabase.net',
                 timestamp: false,
@@ -179,8 +189,9 @@ export async function handleAsk(interaction, client) {
             return;
         }
 
-        const items = (await Promise.all(candidates.map((entry) => getItem(client, entry.code))))
-            .filter(Boolean);
+        const items = (await Promise.all(
+            candidates.map((entry) => getKindEntry(client, entry.kind, entry.code))
+        )).filter(Boolean);
 
         if (items.length === 0) {
             await replyUserError(interaction, {
@@ -222,7 +233,7 @@ export async function handleAsk(interaction, client) {
             title: 'Wiki',
             description: truncate(answer, 4096),
             color: 'info',
-            fields: [{ name: 'Item yang dirujuk', value: truncate(references, 1024) }],
+            fields: [{ name: 'Sumber yang dirujuk', value: truncate(references, 1024) }],
             footer: 'Data from rfdatabase.net',
             timestamp: false,
         });

@@ -1,22 +1,50 @@
 // rfdbService.js
-// Reads RF Online item data imported from rfdatabase.net.
+// Reads RF Online data imported from rfdatabase.net (items, weapons, armor, ...).
 
-import { getRfdbIndexKey, getRfdbItemKey } from '../utils/database/keys.js';
+import { getRfdbIndexKey, getRfdbEntryKey } from '../utils/database/keys.js';
 
 export const RFDB_BASE_URL = 'https://rfdatabase.net';
-export const RFDB_SITEMAP_COUNT = 6;
 export const RFDB_USER_AGENT = 'TitanBot-RFDB-Importer/1.0 (+https://github.com/bismoyo/TitanBot)';
 
-const INDEX_CACHE_TTL_MS = 10 * 60 * 1000;
-let indexCache = { value: null, loadedAt: 0 };
+// Supported entity kinds. `plural` is used in storage keys, `sitemapBase` in URLs.
+export const RFDB_KINDS = {
+    item: { kind: 'item', plural: 'items', label: 'Item', sitemapBase: 'item', sitemapCount: 6 },
+    weapon: { kind: 'weapon', plural: 'weapons', label: 'Weapon', sitemapBase: 'weapon', sitemapCount: 5 },
+    armor: { kind: 'armor', plural: 'armors', label: 'Armor', sitemapBase: 'armor', sitemapCount: 12 },
+};
 
-export function getItemSitemapUrl(sitemapIndex) {
-    return `${RFDB_BASE_URL}/item-sitemap${sitemapIndex}.xml`;
+const INDEX_CACHE_TTL_MS = 10 * 60 * 1000;
+const indexCache = new Map(); // kind -> { value, loadedAt }
+
+export function getKindConfig(kind = 'item') {
+    const config = RFDB_KINDS[String(kind ?? '').toLowerCase()];
+    if (!config) {
+        throw new Error(`Unknown RFDB kind: ${kind}`);
+    }
+    return config;
 }
 
-export function itemUrlToCode(url) {
-    const match = String(url).match(/\/item\/([^/?#]+)/i);
+export function getKindSitemapUrl(kind, sitemapIndex) {
+    const config = getKindConfig(kind);
+    return `${RFDB_BASE_URL}/${config.sitemapBase}-sitemap${sitemapIndex}.xml`;
+}
+
+export function urlToCode(url) {
+    const match = String(url).match(/\/(?:item|weapon|armor)\/([^/?#]+)/i);
     return match ? decodeURIComponent(match[1]) : String(url);
+}
+
+// Kept for older callers.
+export const itemUrlToCode = urlToCode;
+
+export function kindFromUrl(url) {
+    const segment = String(url).match(/rfdatabase\.net\/([a-z-]+)\//i)?.[1]?.toLowerCase();
+    for (const config of Object.values(RFDB_KINDS)) {
+        if (segment === config.sitemapBase || segment === config.plural) {
+            return config.kind;
+        }
+    }
+    return 'item';
 }
 
 // ---------------------------------------------------------------------------
@@ -92,93 +120,141 @@ function extractTableById(html, tableId) {
     return html.match(pattern)?.[0] ?? null;
 }
 
-function parseSectionTable(html, tableId) {
-    const tableHtml = extractTableById(html, tableId);
-    if (!tableHtml) return null;
-
-    return {
-        id: tableId,
-        headers: parseTableHeaders(tableHtml),
-        rows: parseTableBodyRows(tableHtml),
-    };
-}
-
 function parseProperties(region) {
     const properties = {};
 
     for (const tableMatch of region.matchAll(/<table(?![^>]*\bid=)[^>]*>[\s\S]*?<\/table>/gi)) {
         for (const cells of parseTableBodyRows(tableMatch[0])) {
             if (cells.length < 2) continue;
-            const label = cells[0].text;
+            const label = cells[0].text.replace(/\s*:\s*$/, '');
             if (!label || label in properties) continue;
-            properties[label] = cells[1].text;
+            properties[label] = cells[1].text.replace(/^\s*:\s*/, '');
         }
     }
 
     return properties;
 }
 
-function parseDescription(region) {
-    const match = region.match(/\[Description\][\s\S]*?<\/p>\s*<p[^>]*>([\s\S]*?)<\/p>/i);
-    return match ? cleanText(match[1]) : null;
+/**
+ * Some pages (weapons, armor) put their stats in one paragraph:
+ * <p><strong>Type</strong>: Knife<br><strong>Attack</strong>: 10 - 20</p>
+ */
+function parseInlineProperties(region) {
+    let best = {};
+
+    for (const paragraph of region.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)) {
+        const properties = {};
+        let lastLabel = null;
+
+        for (const segment of paragraph[1].split(/<br\s*\/?>/i)) {
+            const match = segment.match(/<strong>([\s\S]*?)<\/strong>\s*:?\s*([\s\S]*)/i);
+
+            if (match) {
+                const label = cleanText(match[1]).replace(/\s*:\s*$/, '');
+                const value = cleanText(match[2]).replace(/^\s*:\s*/, '');
+                if (!label) continue;
+                properties[label] = value;
+                lastLabel = label;
+            } else if (lastLabel) {
+                const continuation = cleanText(segment);
+                if (continuation) {
+                    properties[lastLabel] = `${properties[lastLabel]} ${continuation}`.trim();
+                }
+            }
+        }
+
+        if (Object.keys(properties).length > Object.keys(best).length) {
+            best = properties;
+        }
+    }
+
+    return best;
+}
+
+function parseDescription(region, properties) {
+    const marker = region.match(/\[Description\][\s\S]*?<\/p>\s*<p[^>]*>([\s\S]*?)<\/p>/i);
+    if (marker) return cleanText(marker[1]);
+    return properties.Description || null;
+}
+
+function isFlagsTable(headers) {
+    return headers.some((header) => /trade to player/i.test(header))
+        && headers.some((header) => /sell to npc/i.test(header));
 }
 
 function parseFlags(html) {
-    const tableHtml = extractTableById(html, 'tablepress');
-    if (!tableHtml) return [];
+    for (const match of html.matchAll(/<table[^>]*id=["'](tablepress(?:-[^"']*)?)["'][^>]*>[\s\S]*?<\/table>/gi)) {
+        const tableHtml = match[0];
+        const headers = parseTableHeaders(tableHtml);
+        if (!isFlagsTable(headers)) continue;
 
-    const headers = parseTableHeaders(tableHtml);
-    const firstRow = parseTableBodyRows(tableHtml)[0] ?? [];
+        const firstRow = parseTableBodyRows(tableHtml)[0] ?? [];
+        return headers
+            .map((label, index) => ({ label, value: firstRow[index]?.text ?? '' }))
+            .filter((flag) => flag.label && flag.value);
+    }
 
-    return headers
-        .map((label, index) => ({ label, value: firstRow[index]?.text ?? '' }))
-        .filter((flag) => flag.label && flag.value);
+    return [];
 }
 
 // ---------------------------------------------------------------------------
-// Parsing an item page
+// Parsing an entity page
 // ---------------------------------------------------------------------------
 
 /**
- * Parse an rfdatabase.net item page into a plain object.
+ * Parse an rfdatabase.net page (item, weapon, armor, ...) into a plain object.
  * @param {string} html raw HTML of the page
  * @param {string} url canonical page URL
  */
-export function parseItemPage(html, url) {
+export function parseRfdbPage(html, url) {
+    const kind = kindFromUrl(url);
     const tabStart = html.search(/id=["']pills-tab["']/);
     const region = tabStart > -1 ? html.slice(0, tabStart) : html;
 
-    const properties = parseProperties(region);
+    const properties = { ...parseInlineProperties(region), ...parseProperties(region) };
     const name = getMetaContent(html, 'og:title')
         || cleanText(html.match(/class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-6]>/i)?.[1] ?? '')
-        || itemUrlToCode(url);
+        || urlToCode(url);
 
     const sections = [...html.matchAll(/<table[^>]*id=["'](tablepress-[^"']+)["'][^>]*>[\s\S]*?<\/table>/gi)]
-        .map((match) => parseSectionTable(match[0], match[1]))
-        .filter(Boolean);
+        .map((match) => {
+            const tableHtml = match[0];
+            return {
+                id: match[1],
+                headers: parseTableHeaders(tableHtml),
+                rows: parseTableBodyRows(tableHtml),
+            };
+        })
+        .filter((section) => section.rows.length > 0 && !isFlagsTable(section.headers));
 
     return {
-        code: itemUrlToCode(url),
+        kind,
+        code: urlToCode(url),
         name,
         url: getMetaContent(html, 'og:url') || url,
         image: getMetaContent(html, 'og:image'),
         type: properties.Type ?? null,
         quantity: properties.Quantity ?? null,
         trade: properties.Trade ?? null,
-        description: parseDescription(region) || getMetaContent(html, 'og:description'),
+        description: parseDescription(region, properties) || getMetaContent(html, 'og:description'),
+        properties,
         flags: parseFlags(html),
         sections,
         parsedAt: new Date().toISOString(),
     };
 }
 
-export function toIndexEntry(item) {
+// Kept for older callers.
+export const parseItemPage = (html, url) => parseRfdbPage(html, url);
+
+export function toIndexEntry(entity) {
     return {
-        code: item.code,
-        name: item.name,
-        category: item.type,
-        url: item.url,
-        image: item.image,
+        kind: entity.kind ?? 'item',
+        code: entity.code,
+        name: entity.name,
+        category: entity.type,
+        url: entity.url,
+        image: entity.image,
     };
 }
 
@@ -186,51 +262,58 @@ export function toIndexEntry(item) {
 // Bot data access
 // ---------------------------------------------------------------------------
 
-export async function getItemIndex(client, { force = false } = {}) {
+export function clearIndexCache(kind = null) {
+    if (kind) {
+        indexCache.delete(kind);
+    } else {
+        indexCache.clear();
+    }
+}
+
+export async function getKindIndex(client, kind, { force = false } = {}) {
+    const config = getKindConfig(kind);
     const now = Date.now();
-    if (!force && indexCache.value && now - indexCache.loadedAt < INDEX_CACHE_TTL_MS) {
-        return indexCache.value;
+    const cached = indexCache.get(config.kind);
+
+    if (!force && cached && now - cached.loadedAt < INDEX_CACHE_TTL_MS) {
+        return cached.value;
     }
 
-    const raw = await client.db.get(getRfdbIndexKey(), []);
+    const raw = await client.db.get(getRfdbIndexKey(config.plural), []);
     const index = Array.isArray(raw) ? raw : [];
-    indexCache = { value: index, loadedAt: now };
+    indexCache.set(config.kind, { value: index, loadedAt: now });
     return index;
 }
 
-export function clearItemIndexCache() {
-    indexCache = { value: null, loadedAt: 0 };
-}
-
 /**
- * Category name -> item count, sorted by count (desc) then name.
+ * Every entry from several kinds, each tagged with its `kind`.
  */
-export function getCategorySummary(index) {
-    const counts = new Map();
+export async function getAllIndexes(client, kinds = ['item', 'weapon'], options = {}) {
+    const entries = [];
 
-    for (const entry of Array.isArray(index) ? index : []) {
-        const category = entry.category ? String(entry.category).trim() : 'Uncategorized';
-        counts.set(category, (counts.get(category) ?? 0) + 1);
+    for (const kind of kinds) {
+        const index = await getKindIndex(client, kind, options);
+        for (const entry of index) {
+            entries.push({ ...entry, kind });
+        }
     }
 
-    return [...counts.entries()]
-        .map(([category, count]) => ({ category, count }))
-        .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
+    return entries;
 }
 
-export function getItemsByCategory(index, category) {
-    const normalized = String(category ?? '').trim().toLowerCase();
-    const entries = Array.isArray(index) ? index : [];
-    if (!normalized) return entries;
+export async function getKindEntry(client, kind, code) {
+    const config = getKindConfig(kind);
+    const raw = await client.db.get(getRfdbEntryKey(config.kind, code), null);
+    return raw && typeof raw === 'object' ? raw : null;
+}
 
-    return entries.filter((entry) => {
-        const entryCategory = entry.category ? String(entry.category).trim() : 'Uncategorized';
-        return entryCategory.toLowerCase() === normalized;
-    });
+// Kept for older callers.
+export async function getItem(client, code) {
+    return getKindEntry(client, 'item', code);
 }
 
 /**
- * Rank items for a query: exact name, prefix, word prefix, then substring.
+ * Rank entries for a query: exact name, prefix, word prefix, then substring.
  */
 export function searchItems(index, query, limit = 25) {
     const normalized = String(query ?? '').trim().toLowerCase();
@@ -257,9 +340,4 @@ export function searchItems(index, query, limit = 25) {
         .sort((a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name))
         .slice(0, limit)
         .map((match) => match.entry);
-}
-
-export async function getItem(client, code) {
-    const raw = await client.db.get(getRfdbItemKey(code), null);
-    return raw && typeof raw === 'object' ? raw : null;
 }

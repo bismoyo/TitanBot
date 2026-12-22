@@ -1,11 +1,13 @@
-// Import RF Online item data from rfdatabase.net into the TitanBot database.
+// Import RF Online data from rfdatabase.net into the TitanBot database.
 //
 // Usage (from the repo root):
-//   node scripts/import-rfdb-items.js                    # full import (resumable)
-//   node scripts/import-rfdb-items.js --limit=50         # try 50 items
-//   node scripts/import-rfdb-items.js --sitemaps=1       # only sitemap 1
-//   node scripts/import-rfdb-items.js --force            # re-import everything
-//   node scripts/import-rfdb-items.js --out=data/rfdb.json --limit=20   # no DB needed
+//   node scripts/import-rfdb-items.js                        # items (resumable)
+//   node scripts/import-rfdb-items.js --type=weapon          # weapons only
+//   node scripts/import-rfdb-items.js --type=armor           # armor only
+//   node scripts/import-rfdb-items.js --type=all             # every supported kind
+//   node scripts/import-rfdb-items.js --type=weapon --limit=50
+//   node scripts/import-rfdb-items.js --type=weapon --force  # re-import everything
+//   node scripts/import-rfdb-items.js --type=weapon --out=data/rfdb-weapons.json --limit=20
 //
 // Requires POSTGRES_URL (or DATABASE_URL) in .env for the database mode.
 // The import is polite: one request at a time with a delay (default 1000ms).
@@ -18,9 +20,9 @@ import fs from 'fs/promises';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, '..', '.env') });
 
-const { parseItemPage, toIndexEntry, itemUrlToCode, getItemSitemapUrl, RFDB_SITEMAP_COUNT, RFDB_USER_AGENT } =
+const { parseRfdbPage, toIndexEntry, urlToCode, getKindConfig, getKindSitemapUrl, RFDB_KINDS, RFDB_USER_AGENT } =
     await import('../src/services/rfdbService.js');
-const { getRfdbIndexKey, getRfdbItemKey } = await import('../src/utils/database/keys.js');
+const { getRfdbIndexKey, getRfdbEntryKey } = await import('../src/utils/database/keys.js');
 const { logger } = await import('../src/utils/logger.js');
 
 // ---------------------------------------------------------------------------
@@ -43,9 +45,20 @@ const outArg = getArg('out', null);
 const outFile = typeof outArg === 'string' ? outArg : null;
 const force = hasFlag('force');
 const sitemapArg = getArg('sitemaps', null);
-const sitemapIndexes = typeof sitemapArg === 'string'
-    ? sitemapArg.split(',').map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= RFDB_SITEMAP_COUNT)
-    : Array.from({ length: RFDB_SITEMAP_COUNT }, (_, i) => i + 1);
+
+const typeArg = String(getArg('type', 'item'));
+const kinds = typeArg === 'all'
+    ? Object.keys(RFDB_KINDS)
+    : typeArg.split(',').map((value) => value.trim()).filter(Boolean);
+
+for (const kind of kinds) {
+    getKindConfig(kind); // validate early
+}
+
+if (outFile && kinds.length > 1) {
+    logger.error('--out can only be used with a single --type.');
+    process.exit(1);
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -87,117 +100,127 @@ if (!outFile) {
     }
 }
 
-const indexMap = new Map();
+const INDEX_WRITE_EVERY = 100;
 
-if (db) {
-    const raw = await db.get(getRfdbIndexKey(), []);
-    for (const entry of Array.isArray(raw) ? raw : []) {
-        if (entry?.code) indexMap.set(entry.code, entry);
-    }
-} else if (outFile) {
-    try {
-        const previous = JSON.parse(await fs.readFile(outFile, 'utf8'));
-        for (const entry of Array.isArray(previous.index) ? previous.index : []) {
+async function importKind(kind) {
+    const config = getKindConfig(kind);
+    const indexMap = new Map();
+
+    if (db) {
+        const raw = await db.get(getRfdbIndexKey(config.plural), []);
+        for (const entry of Array.isArray(raw) ? raw : []) {
             if (entry?.code) indexMap.set(entry.code, entry);
         }
-    } catch {
-        // no previous export, start fresh
-    }
-}
-
-const INDEX_WRITE_EVERY = 100;
-const outItems = new Map();
-
-async function writeIndex() {
-    if (db) {
-        await db.set(getRfdbIndexKey(), [...indexMap.values()]);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Main import
-// ---------------------------------------------------------------------------
-
-const urls = [];
-for (const sitemapIndex of sitemapIndexes) {
-    const sitemapUrl = getItemSitemapUrl(sitemapIndex);
-    const xml = await fetchText(sitemapUrl);
-    const entries = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((match) => match[1]);
-    urls.push(...entries);
-    logger.info(`Sitemap ${sitemapIndex}: ${entries.length} URLs`);
-}
-
-const uniqueUrls = [...new Set(urls)];
-logger.info(`Importing ${limit > 0 ? `up to ${limit} of ` : ''}${uniqueUrls.length} item URLs (delay ${delayMs}ms)...`);
-
-let done = 0;
-let failed = 0;
-let skipped = 0;
-let pendingIndexWrite = 0;
-const failures = [];
-
-for (const url of uniqueUrls) {
-    if (limit > 0 && done >= limit) break;
-
-    const code = itemUrlToCode(url);
-
-    if (!force && indexMap.has(code)) {
-        skipped += 1;
-        continue;
+    } else if (outFile) {
+        try {
+            const previous = JSON.parse(await fs.readFile(outFile, 'utf8'));
+            for (const entry of Array.isArray(previous.index) ? previous.index : []) {
+                if (entry?.code) indexMap.set(entry.code, entry);
+            }
+        } catch {
+            // no previous export, start fresh
+        }
     }
 
-    try {
-        const html = await fetchText(url);
-        const item = parseItemPage(html, url);
-
+    const writeIndex = async () => {
         if (db) {
-            await db.set(getRfdbItemKey(code), item);
-        } else {
-            outItems.set(code, item);
+            await db.set(getRfdbIndexKey(config.plural), [...indexMap.values()]);
         }
-
-        indexMap.set(code, toIndexEntry(item));
-        done += 1;
-        pendingIndexWrite += 1;
-
-        if (pendingIndexWrite >= INDEX_WRITE_EVERY) {
-            await writeIndex();
-            pendingIndexWrite = 0;
-        }
-
-        if (done % 25 === 0) {
-            logger.info(`Imported ${done} items (${skipped} skipped, ${failed} failed) - last: ${item.name}`);
-        }
-    } catch (error) {
-        failed += 1;
-        failures.push({ url, error: error.message });
-        logger.warn(`Failed ${url}: ${error.message}`);
-    }
-
-    if (delayMs > 0) {
-        await sleep(delayMs);
-    }
-}
-
-await writeIndex();
-
-if (outFile) {
-    const payload = {
-        index: [...indexMap.values()],
-        items: Object.fromEntries(outItems),
     };
-    await fs.mkdir(path.dirname(path.resolve(outFile)), { recursive: true });
-    await fs.writeFile(outFile, JSON.stringify(payload, null, 2), 'utf8');
-    logger.info(`Wrote ${outItems.size} items to ${outFile}`);
+
+    const sitemapIndexes = typeof sitemapArg === 'string'
+        ? sitemapArg.split(',').map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= config.sitemapCount)
+        : Array.from({ length: config.sitemapCount }, (_, i) => i + 1);
+
+    const urls = [];
+    for (const sitemapIndex of sitemapIndexes) {
+        const sitemapUrl = getKindSitemapUrl(config.kind, sitemapIndex);
+        const xml = await fetchText(sitemapUrl);
+        const entries = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((match) => match[1]);
+        urls.push(...entries);
+        logger.info(`${config.label} sitemap ${sitemapIndex}: ${entries.length} URLs`);
+    }
+
+    const uniqueUrls = [...new Set(urls)];
+    logger.info(
+        `[${config.label}] Importing ${limit > 0 ? `up to ${limit} of ` : ''}${uniqueUrls.length} URLs (delay ${delayMs}ms)...`
+    );
+
+    let done = 0;
+    let failed = 0;
+    let skipped = 0;
+    let pendingIndexWrite = 0;
+    const failures = [];
+    const outItems = new Map();
+
+    for (const url of uniqueUrls) {
+        if (limit > 0 && done >= limit) break;
+
+        const code = urlToCode(url);
+
+        if (!force && indexMap.has(code)) {
+            skipped += 1;
+            continue;
+        }
+
+        try {
+            const html = await fetchText(url);
+            const entity = parseRfdbPage(html, url);
+
+            if (db) {
+                await db.set(getRfdbEntryKey(config.kind, code), entity);
+            } else {
+                outItems.set(code, entity);
+            }
+
+            indexMap.set(code, toIndexEntry(entity));
+            done += 1;
+            pendingIndexWrite += 1;
+
+            if (pendingIndexWrite >= INDEX_WRITE_EVERY) {
+                await writeIndex();
+                pendingIndexWrite = 0;
+            }
+
+            if (done % 25 === 0) {
+                logger.info(`[${config.label}] Imported ${done} (${skipped} skipped, ${failed} failed) - last: ${entity.name}`);
+            }
+        } catch (error) {
+            failed += 1;
+            failures.push({ url, error: error.message });
+            logger.warn(`[${config.label}] Failed ${url}: ${error.message}`);
+        }
+
+        if (delayMs > 0) {
+            await sleep(delayMs);
+        }
+    }
+
+    await writeIndex();
+
+    if (outFile) {
+        const payload = {
+            kind: config.kind,
+            index: [...indexMap.values()],
+            items: Object.fromEntries(outItems),
+        };
+        await fs.mkdir(path.dirname(path.resolve(outFile)), { recursive: true });
+        await fs.writeFile(outFile, JSON.stringify(payload, null, 2), 'utf8');
+        logger.info(`[${config.label}] Wrote ${outItems.size} entries to ${outFile}`);
+    }
+
+    logger.info(`[${config.label}] Import finished: ${done} imported, ${skipped} skipped, ${failed} failed.`);
+    if (failures.length > 0) {
+        logger.warn(`[${config.label}] Failed URLs (${failures.length}):`);
+        for (const failure of failures) {
+            logger.warn(`  - ${failure.url}: ${failure.error}`);
+        }
+        process.exitCode = 1;
+    }
 }
 
-logger.info(`Import finished: ${done} imported, ${skipped} skipped, ${failed} failed.`);
-if (failures.length > 0) {
-    logger.warn(`Failed URLs (${failures.length}):`);
-    for (const failure of failures) {
-        logger.warn(`  - ${failure.url}: ${failure.error}`);
-    }
-    process.exitCode = 1;
+for (const kind of kinds) {
+    await importKind(kind);
 }
 
 // Close the PostgreSQL pool so the process can exit.

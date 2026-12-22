@@ -75,7 +75,7 @@ Aturan ketat:
 
 const WIKI_SYSTEM_PROMPT = `
 Kamu adalah asisten wiki untuk server **RF Online : Absolute Zero**.
-Kamu menerima DATA ITEM yang diambil dari database wiki RFDB, lalu menjawab pertanyaan pemain.
+Kamu menerima DATA dari database wiki RFDB (bisa item, weapon, armor, dan sejenisnya), lalu menjawab pertanyaan pemain.
 
 Aturan ketat:
 1. Jawab HANYA berdasarkan DATA ITEM yang disertakan. Jangan menambah statistik, harga, drop, syarat, atau angka yang tidak ada di data.

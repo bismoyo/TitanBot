@@ -116,8 +116,9 @@ export function getServerCountersKey(guildId) {
     return `guild:${guildId}:counters`;
 }
 
-export const getRfdbIndexKey = () => 'rfdb:items:index';
-export const getRfdbItemKey = (code) => `rfdb:item:${code}`;
+export const getRfdbIndexKey = (kindPlural = 'items') => `rfdb:${kindPlural}:index`;
+export const getRfdbEntryKey = (kind, code) => `rfdb:${kind}:${code}`;
+export const getRfdbItemKey = (code) => getRfdbEntryKey('item', code);
 
 export function getGiveawayEntryKey(userId, giveawayId) {
     return `giveaway:${userId}:${giveawayId}`;
