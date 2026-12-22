@@ -179,8 +179,6 @@ export async function handleAsk(interaction, client) {
             return;
         }
 
-        client.cooldowns?.set(cooldownKey, Date.now() + COOLDOWN_MS);
-
         const items = (await Promise.all(candidates.map((entry) => getItem(client, entry.code))))
             .filter(Boolean);
 
@@ -196,6 +194,12 @@ export async function handleAsk(interaction, client) {
             question,
             itemsContext: items.map(formatItemContext),
         });
+
+        // Cooldown only starts once the question is actually answered.
+        // A clarification ("did you mean X?") does not count, so the user can reply right away.
+        if (answer && !/\?\s*$/.test(answer)) {
+            client.cooldowns?.set(cooldownKey, Date.now() + COOLDOWN_MS);
+        }
 
         const references = items
             .map((item) => `• [${item.name}](${item.url})`)
