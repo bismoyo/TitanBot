@@ -12,7 +12,7 @@ export default {
   category: 'Leveling',
 
   async execute(interaction, config, client) {
-    await InteractionHelper.safeDefer(interaction);
+    await InteractionHelper.safeDefer(interaction, { flags: MessageFlags.Ephemeral });
 
     const levelingConfig = await getLevelingConfig(client, interaction.guildId);
 
