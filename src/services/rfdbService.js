@@ -12,6 +12,7 @@ export const RFDB_KINDS = {
     weapon: { kind: 'weapon', plural: 'weapons', label: 'Weapon', sitemapBase: 'weapon', sitemapCount: 5 },
     armor: { kind: 'armor', plural: 'armors', label: 'Armor', sitemapBase: 'armor', sitemapCount: 12 },
     monster: { kind: 'monster', plural: 'monsters', label: 'Monster', sitemapBase: 'monster', sitemapCount: 2 },
+    accessories: { kind: 'accessories', plural: 'accessories', label: 'Accessories', sitemapBase: 'accessories', sitemapCount: 3 },
 };
 
 const INDEX_CACHE_TTL_MS = 10 * 60 * 1000;

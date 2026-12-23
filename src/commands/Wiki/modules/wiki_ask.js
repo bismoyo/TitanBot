@@ -1,5 +1,5 @@
 // wiki_ask.js
-// /wiki <pertanyaan> - looks up RFDB entities (item, weapon, armor, ...) from the imported database.
+// /wiki <ask> - looks up RFDB entities (item, weapon, armor, ...) from the imported database.
 // No AI: exact/strong matches show the detail card, partial matches show a candidate picker.
 
 import { ActionRowBuilder, MessageFlags, StringSelectMenuBuilder } from 'discord.js';
