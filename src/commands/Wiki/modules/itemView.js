@@ -144,7 +144,9 @@ function buildSectionFields(section) {
     if (lines.length === 0) return [];
 
     const label = sectionLabel(section);
-    const isTable = section.rows.length > 2;
+    // Only aligned tables go in a code block: markdown links inside ``` are shown as raw text.
+    // "lines" sections (monster drops, quests, dropped by monsters) stay plain so names are clickable.
+    const isTable = section.format !== 'lines' && section.rows.length > 2;
     const chunks = [];
     let buffer = [];
 
